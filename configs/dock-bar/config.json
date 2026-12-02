@@ -37,7 +37,9 @@
             "thunar",
             "io.github.kolunmi.Bazaar",
             "rootapp-app",
-            "discord"
+            "discord",
+            "logseq-desktop",
+            "whatsapp-electron"
         ]
     }
 }
