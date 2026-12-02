@@ -16,7 +16,7 @@ function M.setup()
             accel_profile = "flat",
             sensitivity = 0,
             natural_scroll = false,
-            scroll_factor = 1,
+            scroll_factor = 1.151,
             follow_mouse = true,
             float_switch_override_focus = 0
         },

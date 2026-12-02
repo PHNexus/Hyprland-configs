@@ -2,7 +2,7 @@ local M = {}
 
 function M.setup()
     hl.monitor({ output = "DP-1", mode = "1920x1080@180", position = "0x0", scale = 1, bitdepth = 8, cm = "srgb", supports_wide_color = -1 })
-    hl.monitor({ output = "HDMI-A-1", mode = "1366x768@59.79", position = "-1366x87", scale = 1 })
+    hl.monitor({ output = "HDMI-A-1", mode = "1366x768@59.79", position = "-1366x97", scale = 1 })
 
     -- ============================================================
     -- WORKSPACES

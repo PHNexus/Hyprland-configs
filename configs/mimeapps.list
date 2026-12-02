@@ -20,3 +20,4 @@ text/markdown=com.microsoft.VSCode.desktop;
 x-scheme-handler/tonsite=org.telegram.desktop.desktop;
 x-scheme-handler/ton=org.telegram.desktop.desktop;
 image/png=imv.desktop;
+image/jpeg=imv.desktop;
