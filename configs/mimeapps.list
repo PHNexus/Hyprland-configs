@@ -1,4 +1,3 @@
-
 [Default Applications]
 inode/directory=thunar.desktop
 x-scheme-handler/trash=thunar.desktop
@@ -233,7 +232,6 @@ application/x-extension-shtml=helium.desktop;
 application/xhtml+xml=helium.desktop;
 application/x-extension-xhtml=helium.desktop;
 application/x-extension-xht=helium.desktop;
-x-scheme-handler/bitwarden=bitwarden.desktop;
 x-scheme-handler/jetbrains=jetbrainsd.desktop;
 x-scheme-handler/github-app=github-handler.desktop;
 x-scheme-handler/ghapp=github-handler.desktop;
