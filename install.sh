@@ -1631,6 +1631,43 @@ fi
 [[ -z "$SYSCTL_TMP" ]] || rm -f "$SYSCTL_TMP"
 
 # --------------------------------------------
+# Configure RLIMIT_RTTIME for Hyprland
+# (prevents the kernel from SIGKILLing Hyprland when a game/GPU freezes)
+# --------------------------------------------
+echo
+echo "Configuring RLIMIT_RTTIME for Hyprland..."
+
+RTTIME_CONF="/etc/security/limits.d/99-hyprland-rttime.conf"
+RTTIME_USER="$(id -un)"
+RTTIME_TMP="$(mktemp)"
+
+if [[ -f "$RTTIME_CONF" ]]; then
+    # Remove any existing rttime lines for this user (idempotent re-run)
+    if ! awk -v user="$RTTIME_USER" '
+        $1 == user && $2 ~ /^(soft|hard)$/ && $3 == "rttime" { next }
+        { print }
+    ' "$RTTIME_CONF" > "$RTTIME_TMP"; then
+        rm -f "$RTTIME_TMP"
+        warn "Could not read $RTTIME_CONF; skipping rttime setup."
+        RTTIME_TMP=""
+    fi
+else
+    : > "$RTTIME_TMP"
+fi
+
+if [[ -n "$RTTIME_TMP" ]]; then
+    printf '%s soft rttime infinity\n' "$RTTIME_USER" >> "$RTTIME_TMP"
+    printf '%s hard rttime infinity\n' "$RTTIME_USER" >> "$RTTIME_TMP"
+
+    if sudo install -D -o root -g root -m 0644 "$RTTIME_TMP" "$RTTIME_CONF"; then
+        echo "  - Installed $RTTIME_CONF (takes effect on next login)."
+    else
+        warn "Could not write $RTTIME_CONF."
+    fi
+    rm -f "$RTTIME_TMP"
+fi
+
+# --------------------------------------------
 # Configure Waybar output (auto-detect to prevent hidden bar)
 # --------------------------------------------
 echo
