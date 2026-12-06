@@ -39,7 +39,8 @@
             "rootapp-app",
             "discord",
             "logseq-desktop",
-            "whatsapp-electron"
+            "whatsapp-electron",
+            "Waydroid"
         ]
     }
 }

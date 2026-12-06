@@ -238,3 +238,4 @@ x-scheme-handler/github-app=github-handler.desktop;
 x-scheme-handler/ghapp=github-handler.desktop;
 x-scheme-handler/gh=github-handler.desktop;
 x-scheme-handler/rootapp=rootapp.desktop;
+application/vnd.android.package-archive=waydroid.app.install.desktop;

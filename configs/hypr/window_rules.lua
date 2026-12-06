@@ -145,6 +145,16 @@ function M.setup()
         immediate = true,
         float = false,
     })
+    hl.window_rule({
+        name = "Android",
+        match = {
+            class = "^(Waydroid)$",
+            title = "^(Waydroid).*$"
+        },
+        fullscreen = true,
+        immediate = true,
+        float = false,
+    })
 
     -- ============================================================
     -- GENERAL BEHAVIOR
