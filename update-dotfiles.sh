@@ -160,6 +160,15 @@ else
     warn "File not found: $LOCAL_AI_INSTALLER"
 fi
 
+# Check Waydroid installer.
+WAYDROID_INSTALLER="$REPO_DIR/install-waydroid-nvidia.sh"
+
+if [[ -f "$WAYDROID_INSTALLER" ]]; then
+    ok "File: install-waydroid-nvidia.sh"
+else
+    warn "File not found: $WAYDROID_INSTALLER"
+fi
+
 # Check package list.
 PACKAGES="$REPO_DIR/packages.txt"
 
@@ -180,6 +189,7 @@ managed_paths=(
     "update-dotfiles.sh"
     "install.sh"
     "install-ai-local-1660TI+.sh"
+    "install-waydroid-nvidia.sh"
     "packages.txt"
 )
 
