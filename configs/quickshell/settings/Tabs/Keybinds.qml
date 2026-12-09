@@ -1376,83 +1376,6 @@ Item {
                                     }
 
                                     Button {
-                                        id: removeButton
-
-                                        implicitWidth: 28
-                                        implicitHeight: 28
-                                        hoverEnabled: true
-                                        onClicked: page.removeBinding(shortcutCard.modelData)
-
-                                        ToolTip {
-                                            id: removeShortcutTooltip
-
-                                            parent: removeButton
-                                            visible: removeButton.hovered
-                                            text: "Remove shortcut"
-                                            delay: 450
-                                            timeout: -1
-                                            padding: 9
-                                            x: Math.round((parent.width - width) / 2)
-                                            y: parent.height + 7
-
-                                            contentItem: Row {
-                                                spacing: 7
-
-                                                Rectangle {
-                                                    width: 3
-                                                    height: 12
-                                                    radius: 2
-                                                    color: Theme.danger
-                                                    anchors.verticalCenter: parent.verticalCenter
-                                                }
-
-                                                Text {
-                                                    text: removeShortcutTooltip.text
-                                                    color: Theme.text
-                                                    font.family: Theme.fontFamily
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.Medium
-                                                    verticalAlignment: Text.AlignVCenter
-                                                }
-
-                                            }
-
-                                            background: Rectangle {
-                                                radius: 8
-                                                color: "#111216"
-                                                border.width: 1
-                                                border.color: "#393939"
-                                            }
-
-                                        }
-
-                                        background: Rectangle {
-                                            radius: 7
-                                            color: removeButton.hovered ? Theme.bgCard : "transparent"
-                                            border.width: 1
-                                            border.color: removeButton.hovered ? "#555555" : "#393939"
-
-                                            Behavior on color {
-                                                ColorAnimation {
-                                                    duration: 140
-                                                }
-
-                                            }
-
-                                        }
-
-                                        contentItem: Text {
-                                            text: "󰆴"
-                                            color: removeButton.hovered ? "#ff6b6b" : Theme.textFaint
-                                            font.family: Theme.iconFont
-                                            font.pixelSize: 17
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-
-                                    }
-
-                                    Button {
                                         id: editButton
 
                                         implicitWidth: 28
@@ -1521,6 +1444,83 @@ Item {
                                         contentItem: Text {
                                             text: "󰏫"
                                             color: editButton.hovered ? Theme.accent : Theme.textFaint
+                                            font.family: Theme.iconFont
+                                            font.pixelSize: 17
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+
+                                    }
+
+                                    Button {
+                                        id: removeButton
+
+                                        implicitWidth: 28
+                                        implicitHeight: 28
+                                        hoverEnabled: true
+                                        onClicked: page.removeBinding(shortcutCard.modelData)
+
+                                        ToolTip {
+                                            id: removeShortcutTooltip
+
+                                            parent: removeButton
+                                            visible: removeButton.hovered
+                                            text: "Remove shortcut"
+                                            delay: 450
+                                            timeout: -1
+                                            padding: 9
+                                            x: Math.round((parent.width - width) / 2)
+                                            y: parent.height + 7
+
+                                            contentItem: Row {
+                                                spacing: 7
+
+                                                Rectangle {
+                                                    width: 3
+                                                    height: 12
+                                                    radius: 2
+                                                    color: Theme.danger
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                }
+
+                                                Text {
+                                                    text: removeShortcutTooltip.text
+                                                    color: Theme.text
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.Medium
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+
+                                            }
+
+                                            background: Rectangle {
+                                                radius: 8
+                                                color: "#111216"
+                                                border.width: 1
+                                                border.color: "#393939"
+                                            }
+
+                                        }
+
+                                        background: Rectangle {
+                                            radius: 7
+                                            color: removeButton.hovered ? Theme.bgCard : "transparent"
+                                            border.width: 1
+                                            border.color: removeButton.hovered ? "#555555" : "#393939"
+
+                                            Behavior on color {
+                                                ColorAnimation {
+                                                    duration: 140
+                                                }
+
+                                            }
+
+                                        }
+
+                                        contentItem: Text {
+                                            text: "󰆴"
+                                            color: removeButton.hovered ? "#ff6b6b" : Theme.textFaint
                                             font.family: Theme.iconFont
                                             font.pixelSize: 17
                                             horizontalAlignment: Text.AlignHCenter
@@ -1613,13 +1613,6 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-
-            Rectangle {
-                Layout.preferredWidth: 7
-                Layout.preferredHeight: 7
-                radius: 4
-                color: page.fileReady ? "#70c98b" : "#e5b567"
-            }
 
             Text {
                 Layout.fillWidth: true

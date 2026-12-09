@@ -947,13 +947,6 @@ Item {
             Layout.fillWidth: true
             spacing: 8
 
-            Rectangle {
-                Layout.preferredWidth: 7
-                Layout.preferredHeight: 7
-                radius: 4
-                color: page.fileReady ? "#70c98b" : "#e5b567"
-            }
-
             Text {
                 Layout.fillWidth: true
                 text: page.statusMessage
