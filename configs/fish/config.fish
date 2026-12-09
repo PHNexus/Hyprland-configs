@@ -26,6 +26,7 @@ alias minecraft "sklauncher; pkill -f sklauncher"
 alias update "bash ~/Documents/GitHub/Hyprland-configs/update-dotfiles.sh"
 alias freeram "sync && sudo sysctl vm.drop_caches=3"
 alias xdg-open-appstream "gio open"
+alias shizuku "sudo waydroid shell /data/app/~~ZhZOCTzNRr2cR2k1YuoKxA==/moe.shizuku.privileged.api-IOXS5xI7RMjy97Yge8RWfQ==/lib/x86_64/libshizuku.so"
 
 # eza replaces ls if available
 if command -v eza &> /dev/null
