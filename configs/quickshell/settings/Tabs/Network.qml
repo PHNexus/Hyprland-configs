@@ -48,7 +48,7 @@ Item {
 
     function setWifiEnabled(on) {
         page.wifiEnabled = on;
-        pRadioSet.command = ["nmcli", "networking", on ? "on" : "off"];
+        pRadioSet.command = ["nmcli", "radio", "wifi", on ? "on" : "off"];
         pRadioSet.running = true;
     }
 
@@ -63,8 +63,10 @@ Item {
     }
 
     function disconnect(ssid) {
-        pConnect.command = ["nmcli", "device", "disconnect", ssid];
-        pConnect.running = true;
+        if (!ssid)
+            return ;
+
+        pWifiDevice.running = true;
     }
 
     Component.onCompleted: {
@@ -219,7 +221,7 @@ Item {
     Process {
         id: pRadioGet
 
-        command: ["nmcli", "networking"]
+        command: ["nmcli", "radio", "wifi"]
         running: true
 
         stdout: StdioCollector {
@@ -298,6 +300,36 @@ Item {
         }
 
         stderr: StdioCollector {
+        }
+
+    }
+
+    Process {
+        id: pWifiDevice
+
+        command: ["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"]
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                var device = "";
+                var raw = text.trim();
+                if (raw) {
+                    var lines = raw.split("\n");
+                    for (var i = 0; i < lines.length; ++i) {
+                        var fields = lines[i].trim().split(":");
+                        if (fields.length >= 3 && fields[1] === "wifi" && fields[2] === "connected") {
+                            device = fields[0];
+                            break;
+                        }
+                    }
+                }
+                if (device) {
+                    pConnect.command = ["nmcli", "device", "disconnect", device];
+                    pConnect.running = true;
+                } else {
+                    pConnect.refresh();
+                }
+            }
         }
 
     }

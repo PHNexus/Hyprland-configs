@@ -587,7 +587,7 @@ Item {
             return "Previous workspace";
 
         if (action.indexOf("cycle_next") >= 0)
-            return "Previous window";
+            return "Next window";
 
         if (action.indexOf("hl.dsp.window.float") >= 0)
             return "Toggle floating";

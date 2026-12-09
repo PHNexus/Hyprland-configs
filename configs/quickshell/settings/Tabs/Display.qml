@@ -823,7 +823,6 @@ Item {
 
     Component.onCompleted: {
         stateDirProcess.running = true;
-        loadState();
     }
 
     Process {
@@ -836,14 +835,15 @@ Item {
         id: displayFile
 
         path: page.stateDir + "/display.json"
-        blockLoading: true
+        preload: true
+        onLoaded: page.loadState()
     }
 
     FileView {
         id: monitorConfigFile
 
         path: page.monitorConfigPath
-        blockLoading: true
+        preload: true
         onSaved: {
             page.monitorConfigWriteInProgress = false;
             if (page.monitorConfigWritePending) {

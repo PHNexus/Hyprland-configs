@@ -91,7 +91,7 @@ Item {
     }
 
     function tryAutoPower() {
-        if (!page.adapter || page.manualOff || page.powered || page.powerRequestPending)
+        if (!page.adapter || !page._stateLoaded || page.manualOff || page.powered || page.powerRequestPending)
             return ;
 
         if (page.adapter.state === BluetoothAdapterState.Enabling || page.adapter.state === BluetoothAdapterState.Disabling)
@@ -362,8 +362,12 @@ Item {
                 console.warn("Bluetooth: failed to load state: " + e);
             }
             page._stateLoaded = true;
+            page.tryAutoPower();
         }
-        onLoadFailed: page._stateLoaded = true
+        onLoadFailed: {
+            page._stateLoaded = true;
+            page.tryAutoPower();
+        }
     }
 
     Connections {
