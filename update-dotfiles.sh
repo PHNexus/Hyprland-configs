@@ -1,9 +1,11 @@
+
 #!/usr/bin/env bash
 
 set -euo pipefail
 
 REPO_DIR="$HOME/Documents/GitHub/Hyprland-configs"
 CONFIG_DIR="$REPO_DIR/configs"
+EXTRAS_DIR="$REPO_DIR/extras"
 WALLPAPER_SOURCE="$HOME/Pictures/Wallpapers"
 DOCKBAR_SOURCE="$HOME/.local/share/dock-bar"
 DOCKBAR_TARGET="$REPO_DIR/local/share/dock-bar"
@@ -36,6 +38,21 @@ CONFIG_FOLDERS=(
     "Thunar"
 )
 
+EXTRA_FILES=(
+    "install-ai-local-1660TI+.sh"
+    "install-waydroid-nvidia.sh"
+)
+
+LEGACY_ROOT_FILES=(
+    "install-ai-local-1660TI+.sh"
+    "install-waydroid-nvidia.sh"
+)
+
+CONFIG_FILES=(
+    "starship.toml"
+    "mimeapps.list"
+)
+
 msg() {
     printf '\033[1;34m[INFO]\033[0m %s\n' "$1"
 }
@@ -61,16 +78,16 @@ cd "$REPO_DIR" || err "Cannot access repository directory."
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
     || err "Not a valid Git repository."
 
-# Avoid accidentally including unrelated changes staged before this script.
+# Prevent accidentally including unrelated staged changes.
 if ! git diff --cached --quiet; then
     err "You already have staged changes. Commit or unstage them before running this script."
 fi
 
-msg "Starting sync..."
+msg "Starting synchronization..."
 
-mkdir -p "$CONFIG_DIR"
+mkdir -p "$CONFIG_DIR" "$EXTRAS_DIR"
 
-# Mirror wallpapers.
+# Synchronize wallpapers.
 if [[ -d "$WALLPAPER_SOURCE" ]]; then
     mkdir -p "$REPO_DIR/Wallpapers"
 
@@ -78,12 +95,12 @@ if [[ -d "$WALLPAPER_SOURCE" ]]; then
         "$WALLPAPER_SOURCE/" \
         "$REPO_DIR/Wallpapers/"
 
-    ok "Wallpapers synced"
+    ok "Wallpapers synchronized"
 else
-    warn "Wallpapers folder not found: $WALLPAPER_SOURCE"
+    warn "Wallpapers directory not found: $WALLPAPER_SOURCE"
 fi
 
-# Mirror dock-bar into local/share, excluding its own Git metadata.
+# Synchronize dock-bar, excluding its own Git metadata.
 if [[ -d "$DOCKBAR_SOURCE" ]]; then
     mkdir -p "$DOCKBAR_TARGET"
 
@@ -91,13 +108,13 @@ if [[ -d "$DOCKBAR_SOURCE" ]]; then
         --exclude='.git' \
         -- "$DOCKBAR_SOURCE/" "$DOCKBAR_TARGET/"
 
-    ok "Dock-bar synced to local/share/dock-bar"
+    ok "Dock-bar synchronized to local/share/dock-bar"
 else
-    warn "Dock-bar folder not found: $DOCKBAR_SOURCE"
+    warn "Dock-bar directory not found: $DOCKBAR_SOURCE"
 fi
 
-# Sync only the selected executables from ~/.local/bin.
-# Dereference symlinks so the repository contains the actual file contents.
+# Synchronize selected executables from ~/.local/bin.
+# Dereference symlinks to store actual file contents.
 mkdir -p "$LOCAL_BIN_TARGET"
 
 for file in "${LOCAL_BIN_FILES[@]}"; do
@@ -106,14 +123,14 @@ for file in "${LOCAL_BIN_FILES[@]}"; do
 
     if [[ -e "$source" ]]; then
         rsync -aL --checksum -- "$source" "$target"
-        ok "Local bin: $file"
+        ok "Local binary: $file"
     else
         warn "File not found: $source"
     fi
 done
 
-# Sync configuration directories.
-msg "Copying configs..."
+# Synchronize configuration directories.
+msg "Synchronizing configurations..."
 
 for folder in "${CONFIG_FOLDERS[@]}"; do
     source="$HOME/.config/$folder"
@@ -126,70 +143,62 @@ for folder in "${CONFIG_FOLDERS[@]}"; do
             "$source/" \
             "$target/"
 
-        ok "Config: $folder"
+        ok "Configuration: $folder"
     else
-        warn "Folder not found: $folder"
+        warn "Configuration directory not found: $source"
     fi
 done
 
-# Sync individual configuration files.
-# These files are stored directly inside the repository's configs directory.
-CONFIG_FILES=(
-    "starship.toml"
-    "mimeapps.list"
-)
-
+# Synchronize individual configuration files.
 for file in "${CONFIG_FILES[@]}"; do
     source="$HOME/.config/$file"
     target="$CONFIG_DIR/$file"
 
     if [[ -f "$source" ]]; then
         cp -fL -- "$source" "$target"
-        ok "File: $file"
+        ok "Configuration file: $file"
     else
-        warn "File not found: $source"
+        warn "Configuration file not found: $source"
     fi
 done
 
-# Check local AI installer.
-LOCAL_AI_INSTALLER="$REPO_DIR/install-ai-local-1660TI+.sh"
+# Check additional installers inside extras/.
+for file in "${EXTRA_FILES[@]}"; do
+    extra_file="$EXTRAS_DIR/$file"
+    root_file="$REPO_DIR/$file"
 
-if [[ -f "$LOCAL_AI_INSTALLER" ]]; then
-    ok "File: install-ai-local-1660TI+.sh"
-else
-    warn "File not found: $LOCAL_AI_INSTALLER"
-fi
+    if [[ -f "$extra_file" ]]; then
+        ok "Extra installer: $file"
+    else
+        warn "Extra installer not found: $extra_file"
+    fi
 
-# Check Waydroid installer.
-WAYDROID_INSTALLER="$REPO_DIR/install-waydroid-nvidia.sh"
-
-if [[ -f "$WAYDROID_INSTALLER" ]]; then
-    ok "File: install-waydroid-nvidia.sh"
-else
-    warn "File not found: $WAYDROID_INSTALLER"
-fi
+    if [[ -e "$root_file" ]]; then
+        warn "Legacy installer found in repository root: $file"
+        warn "Expected location: extras/$file"
+    fi
+done
 
 # Check package list.
 PACKAGES="$REPO_DIR/packages.txt"
 
 if [[ -f "$PACKAGES" ]]; then
-    ok "File: packages.txt"
+    ok "Package list found"
 else
-    warn "File not found: $PACKAGES"
+    warn "Package list not found: $PACKAGES"
 fi
 
 # Stage only paths managed by this script.
 managed_paths=(
     "configs"
     "Wallpapers"
+    "extras"
     "local/share/dock-bar"
     "local/bin/dock-bar"
     "local/bin/hyprquickpaper"
     "local/bin/settings"
     "update-dotfiles.sh"
     "install.sh"
-    "install-ai-local-1660TI+.sh"
-    "install-waydroid-nvidia.sh"
     "packages.txt"
 )
 
@@ -201,39 +210,44 @@ for path in "${managed_paths[@]}"; do
     fi
 done
 
-if ((${#existing_paths[@]} == 0)); then
+if ((${#existing_paths[@]} > 0)); then
+    git add -A -- "${existing_paths[@]}"
+else
     warn "No managed paths found."
-    exit 0
 fi
 
-git add -A -- "${existing_paths[@]}"
+# Stage deletion of legacy installer paths from the repository root.
+# Git will detect the moves into extras/ when creating the commit.
+for path in "${LEGACY_ROOT_FILES[@]}"; do
+    if git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+        git add -A -- "$path"
+    fi
+done
 
-# Stage the removal of the legacy directory only if it was deleted manually.
+# Stage removal of the legacy dock-bar directory only if manually deleted.
 # This script never deletes the legacy directory itself.
 if [[ ! -e "$REPO_DIR/dock-bar" ]] \
     && git ls-files --error-unmatch -- "dock-bar" >/dev/null 2>&1; then
     git add -A -- "dock-bar"
 fi
 
-# Unstage oversized new dock-bar files only.
-# Files already present in HEAD and wallpapers are unaffected.
+# Unstage oversized new dock-bar assets.
+# Existing tracked files and wallpapers are unaffected.
 max_bytes=$((MAX_NEW_DOCKBAR_ASSET_SIZE_MB * 1024 * 1024))
 
 if [[ -d "$DOCKBAR_TARGET" ]]; then
     while IFS= read -r -d '' file; do
         [[ -f "$file" ]] || continue
 
-        # Convert the absolute file path to a repository-relative path.
         relpath="${file#"$REPO_DIR"/}"
 
-        # Check whether the file exists in the current HEAD commit.
         if ! git cat-file -e "HEAD:$relpath" 2>/dev/null; then
             size_bytes=$(stat -c '%s' -- "$file")
 
             if ((size_bytes > max_bytes)); then
                 git reset -q -- "$relpath"
 
-                warn "Skipping new dock-bar file larger than ${MAX_NEW_DOCKBAR_ASSET_SIZE_MB} MiB: $relpath"
+                warn "Skipping oversized new dock-bar asset: $relpath (${MAX_NEW_DOCKBAR_ASSET_SIZE_MB} MiB limit)"
             fi
         fi
     done < <(
@@ -244,9 +258,9 @@ if [[ -d "$DOCKBAR_TARGET" ]]; then
     )
 fi
 
-# Create a commit only when there are staged changes.
+# Create a commit only when staged changes exist.
 if git diff --cached --quiet; then
-    warn "No new changes to commit."
+    warn "No changes to commit."
 else
     msg "Changes to be committed:"
     git diff --cached --name-status
@@ -260,7 +274,7 @@ else
     DATE=$(date '+%Y-%m-%d')
     TIME=$(date '+%H:%M:%S')
 
-    # Count additions and deletions in staged changes.
+    # Count added and deleted lines.
     total_lines=$(
         git diff --cached --numstat |
             awk '{
@@ -274,7 +288,7 @@ else
     total_lines=${total_lines:-0}
 
     # Use a short commit message for small changes.
-    # Use a dated commit message for larger changes.
+    # Use a timestamped message for larger changes.
     if ((total_lines <= 15)); then
         COMMIT_MESSAGE="update"
     else
@@ -286,15 +300,15 @@ else
     ok "Commit created: $COMMIT_MESSAGE"
 fi
 
-# Always pull and push, even if no new commit was created.
-msg "Updating from GitHub..."
+# Pull and push repository changes.
+msg "Pulling latest changes from GitHub..."
 
 if git pull --rebase --autostash origin main; then
-    msg "Pushing to GitHub..."
+    msg "Pushing changes to GitHub..."
 
     git push origin main || err "Push failed."
 else
-    err "Pull/rebase failed. Review the Git output above; local changes were preserved where possible."
+    err "Pull/rebase failed. Review the Git output above. Local changes were preserved where possible."
 fi
 
-ok "Sync complete."
+ok "Synchronization completed successfully."
