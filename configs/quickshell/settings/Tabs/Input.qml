@@ -994,8 +994,7 @@ Item {
                 width: parent.width
                 height: 26
                 spacing: 8
-                Rectangle { width: 7; height: 7; radius: 4; color: page.fileReady ? (page.dirty ? "#e5b567" : Theme.ok) : Theme.danger; anchors.verticalCenter: parent.verticalCenter }
-                Text { width: Math.max(20, parent.width - 160); text: page.statusMessage; color: Theme.textFaint; font.family: Theme.monoFont; font.pixelSize: 10; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
+                Text { width: Math.max(20, parent.width - 145); text: page.statusMessage; color: Theme.textFaint; font.family: Theme.monoFont; font.pixelSize: 10; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
                 Rectangle {
                     width: reloadBtn.width + 12; height: 28; radius: 7; color: reloadBtn.containsMouse ? Theme.bgPanel : Theme.bgCard; border.width: 1; border.color: "#393939"; anchors.verticalCenter: parent.verticalCenter
                     Text { id: reloadBtn; property bool containsMouse: false; anchors.centerIn: parent; text: "Reload"; color: Theme.text; font.family: Theme.fontFamily; font.pixelSize: 11 }

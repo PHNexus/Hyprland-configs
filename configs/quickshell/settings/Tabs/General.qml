@@ -1874,16 +1874,8 @@ Item {
                 height: 30
                 spacing: 8
 
-                Rectangle {
-                    width: 7
-                    height: 7
-                    radius: 4
-                    color: page.fileReady ? (page.dirty ? "#e5b567" : Theme.ok) : Theme.danger
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
                 Text {
-                    width: Math.max(20, parent.width - 217)
+                    width: Math.max(20, parent.width - 202)
                     text: page.statusMessage
                     color: Theme.textFaint
                     font.family: Theme.monoFont
