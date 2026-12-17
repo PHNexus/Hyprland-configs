@@ -132,6 +132,7 @@ function M.setup()
     hl.window_rule({
         name = "Counter Strike 2",
         match = { class = "^cs2.*$" },
+        float = false,
         fullscreen = true,
         immediate = true,
     })
