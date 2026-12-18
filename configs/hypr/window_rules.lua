@@ -142,7 +142,8 @@ function M.setup()
             class = "^(Albion-Online)$",
             title = "^(Albion Online Client).*$"
         },
-        fullscreen = true,
+        fullscreen = false,
+        fullscreen_state = "1",
         immediate = true,
         float = false,
     })
