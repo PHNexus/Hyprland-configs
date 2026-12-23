@@ -13,9 +13,9 @@ function M.setup()
             kb_variant = "",
             kb_layout = "us",
             accel_profile = "flat",
-            sensitivity = -0.5,
+            sensitivity = 0,
             natural_scroll = false,
-            scroll_factor = 0.75,
+            scroll_factor = 1,
             follow_mouse = true,
             float_switch_override_focus = 0
         },
