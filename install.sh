@@ -2670,6 +2670,26 @@ configure_bbr_cake() {
                 echo "  - NetworkManager dispatcher installed at $dispatcher"
                 echo "    (CAKE is re-applied to interfaces as they come up;"
                 echo "     existing connections are not interrupted by this script)"
+
+                # Enable and start the dispatcher service so NetworkManager
+                # can execute scripts from /etc/NetworkManager/dispatcher.d.
+                if command -v systemctl >/dev/null 2>&1 &&
+                    systemctl cat NetworkManager-dispatcher.service >/dev/null 2>&1; then
+                    if sudo systemctl enable --now NetworkManager-dispatcher.service; then
+                        if systemctl is-active --quiet NetworkManager-dispatcher.service; then
+                            echo "  - NetworkManager dispatcher service is enabled and active."
+                        else
+                            warn "NetworkManager dispatcher was enabled but is not active."
+                            warn "CAKE may not be re-applied automatically when interfaces come up."
+                        fi
+                    else
+                        warn "Could not enable and start NetworkManager-dispatcher.service."
+                        warn "CAKE may not be re-applied automatically when interfaces come up."
+                    fi
+                else
+                    warn "NetworkManager-dispatcher.service was not found."
+                    warn "CAKE may not be re-applied automatically when interfaces come up."
+                fi
             else
                 warn "Could not set root:root ownership and 755 permissions on $dispatcher."
                 warn "NetworkManager may ignore this dispatcher; CAKE will not be re-applied automatically."
