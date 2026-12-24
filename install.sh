@@ -12,8 +12,9 @@ warn() { printf '  Warning: %s\n' "$*" >&2; }
 for arg in "$@"; do
     case "$arg" in
         --skip-appmanager) SKIP_APPMANAGER=1 ;;
+        --skip-bbr-cake) SKIP_BBR_CAKE=1 ;;
         -h | --help)
-            printf 'Usage: %s [--skip-appmanager]\n' "${0##*/}"
+            printf 'Usage: %s [--skip-appmanager] [--skip-bbr-cake]\n' "${0##*/}"
             exit 0
             ;;
         *) printf 'Warning: ignoring unknown argument: %s\n' "$arg" >&2 ;;
@@ -67,6 +68,7 @@ draw_setup_banner() {
     banner_row '  ▦  Detects monitors and configures Hyprland workspaces' "${BANNER_PRIMARY}  ▦${BANNER_RESET}  ${BANNER_TEXT}Detects monitors and configures Hyprland workspaces${BANNER_RESET}"
     banner_row '  ◈  Installs Dock Bar (Quickshell) and Hyprquickpaper' "${BANNER_PRIMARY}  ◈${BANNER_RESET}  ${BANNER_TEXT}Installs Dock Bar (Quickshell) and Hyprquickpaper${BANNER_RESET}"
     banner_row '  ▸  Removes NVIDIA variables on AMD/Intel systems' "${BANNER_PRIMARY}  ▸${BANNER_RESET}  ${BANNER_TEXT}Removes NVIDIA variables on AMD/Intel systems${BANNER_RESET}"
+    banner_row '  ◈  Configures BBR + CAKE (skip with --skip-bbr-cake)' "${BANNER_PRIMARY}  ◈${BANNER_RESET}  ${BANNER_TEXT}Configures BBR + CAKE (skip with ${BANNER_ACCENT}--skip-bbr-cake${BANNER_TEXT})${BANNER_RESET}"
     banner_rule '├' '┤' '─'
     banner_row '  !  Review the script before running; reboot required' "${BANNER_WARNING}  !${BANNER_RESET}  ${BANNER_WARNING}Review the script before running; reboot required${BANNER_RESET}"
     banner_rule '╰' '╯' '─'
@@ -94,6 +96,16 @@ echo "Arch Linux detected."
 # --------------------------------------------
 if ! sudo -v; then
     echo "Error: sudo access is required."
+    exit 1
+fi
+
+# --------------------------------------------
+# Update the system (Arch does not support partial upgrades)
+# --------------------------------------------
+echo
+echo "Updating system packages..."
+if ! sudo pacman -Syu --noconfirm; then
+    echo "Error: Could not update system packages. Aborting."
     exit 1
 fi
 
@@ -264,7 +276,7 @@ configure_bluetooth_module() {
             if (!general_written) {
                 print "ControllerMode = bredr"
                 print "FastConnectable = true"
-                general_written = 1F
+                general_written = 1
             }
         }
         function add_policy() {
@@ -1325,13 +1337,19 @@ if [[ "${SELECTED_OPTIONAL["artcraft-launcher"]:-0}" -eq 1 ]]; then
             ARTCRAFT_API="https://api.github.com/repos/storytold/craft-launcher/releases/latest"
             ARTCRAFT_RELEASE="$(curl -fsSL --retry 2 "$ARTCRAFT_API" 2>/dev/null || true)"
 
-            ARTCRAFT_URL="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
-                [.assets[]? | select(.name | endswith($suffix))][0].browser_download_url // empty
-            ' <<<"$ARTCRAFT_RELEASE")"
+            if [[ -z "$ARTCRAFT_RELEASE" ]]; then
+                echo "Warning: Could not fetch ArtCraft release information. Skipping."
+                ARTCRAFT_URL=""
+                ARTCRAFT_DIGEST=""
+            else
+                ARTCRAFT_URL="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
+                    [.assets[]? | select(.name | endswith($suffix))][0].browser_download_url // empty
+                ' <<<"$ARTCRAFT_RELEASE" 2>/dev/null || true)"
 
-            ARTCRAFT_DIGEST="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
-                [.assets[]? | select(.name | endswith($suffix))][0].digest // empty
-            ' <<<"$ARTCRAFT_RELEASE")"
+                ARTCRAFT_DIGEST="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
+                    [.assets[]? | select(.name | endswith($suffix))][0].digest // empty
+                ' <<<"$ARTCRAFT_RELEASE" 2>/dev/null || true)"
+            fi
 
             if [[ -z "$ARTCRAFT_URL" ]]; then
                 echo "Warning: Could not find the latest AppImage."
@@ -1631,43 +1649,6 @@ fi
 [[ -z "$SYSCTL_TMP" ]] || rm -f "$SYSCTL_TMP"
 
 # --------------------------------------------
-# Configure RLIMIT_RTTIME for Hyprland
-# (prevents the kernel from SIGKILLing Hyprland when a game/GPU freezes)
-# --------------------------------------------
-echo
-echo "Configuring RLIMIT_RTTIME for Hyprland..."
-
-RTTIME_CONF="/etc/security/limits.d/99-hyprland-rttime.conf"
-RTTIME_USER="$(id -un)"
-RTTIME_TMP="$(mktemp)"
-
-if [[ -f "$RTTIME_CONF" ]]; then
-    # Remove any existing rttime lines for this user (idempotent re-run)
-    if ! awk -v user="$RTTIME_USER" '
-        $1 == user && $2 ~ /^(soft|hard)$/ && $3 == "rttime" { next }
-        { print }
-    ' "$RTTIME_CONF" > "$RTTIME_TMP"; then
-        rm -f "$RTTIME_TMP"
-        warn "Could not read $RTTIME_CONF; skipping rttime setup."
-        RTTIME_TMP=""
-    fi
-else
-    : > "$RTTIME_TMP"
-fi
-
-if [[ -n "$RTTIME_TMP" ]]; then
-    printf '%s soft rttime infinity\n' "$RTTIME_USER" >> "$RTTIME_TMP"
-    printf '%s hard rttime infinity\n' "$RTTIME_USER" >> "$RTTIME_TMP"
-
-    if sudo install -D -o root -g root -m 0644 "$RTTIME_TMP" "$RTTIME_CONF"; then
-        echo "  - Installed $RTTIME_CONF (takes effect on next login)."
-    else
-        warn "Could not write $RTTIME_CONF."
-    fi
-    rm -f "$RTTIME_TMP"
-fi
-
-# --------------------------------------------
 # Configure Waybar output (auto-detect to prevent hidden bar)
 # --------------------------------------------
 echo
@@ -1710,7 +1691,11 @@ if [[ -n "$WAYBAR_CONFIG" ]]; then
         fi
         rm -f "$WAYBAR_TMP"
     else
-        warn "Waybar config is not valid JSON (it may be JSONC); leaving it unchanged."
+        if [[ "$WAYBAR_CONFIG" == *.jsonc ]]; then
+            echo "  - Waybar config is JSONC; skipping output configuration (jq cannot parse comments)."
+        else
+            warn "Waybar config is not valid JSON; leaving it unchanged."
+        fi
     fi
 else
     echo "  - No Waybar config found (checked config.jsonc, config and config.json); skipping."
@@ -1850,7 +1835,7 @@ create_desktop_entry() {
     return 0
 }
 
-create_desktop_entry "/usr/share/applications/btop.desktop" "btop.desktop" "kitty -e btop"
+create_desktop_entry "/usr/share/applications/btop.desktop" "btop.desktop" "kitty -e btop" || true
 
 if [[ -f "/usr/share/applications/nvim.desktop" ]]; then
     create_desktop_entry "/usr/share/applications/nvim.desktop" "nvim.desktop" "kitty -e nvim %F"
@@ -2415,6 +2400,293 @@ else
     echo
     echo "Skipping Cloudflare DNS configuration: cloudflare-warp-bin is not listed in packages.txt."
 fi
+
+# --------------------------------------------
+# Configure BBR congestion control + CAKE qdisc
+# --------------------------------------------
+# Configures a system-wide TCP congestion control algorithm (BBR) and
+# queueing discipline (CAKE) for improved throughput and latency.
+# Deliberately conservative: no live interface is touched, so active
+# connections of other users are not interrupted. The qdisc is
+# re-applied to NetworkManager-managed interfaces as they come up.
+#
+# Pass --skip-bbr-cake to skip this step entirely (useful on shared
+# machines where changing the global TCP congestion control is not
+# desired).
+configure_bbr_cake() {
+    if [[ "${SKIP_BBR_CAKE:-0}" == "1" ]]; then
+        echo
+        echo "Skipping BBR + CAKE configuration (--skip-bbr-cake)."
+        return 0
+    fi
+
+    echo
+    echo "Configuring BBR congestion control + CAKE qdisc..."
+
+    local kernel_release
+    kernel_release="$(uname -r)"
+
+    # Validate targets before creating backups or replacing files.
+    # Refuse symlinks (including broken ones) so backups and writes cannot
+    # silently operate on an unexpected destination.
+    validate_backup_target() {
+        local target="$1"
+
+        if [[ -L "$target" ]]; then
+            warn "Refusing to replace symbolic link: $target"
+            return 1
+        fi
+
+        if [[ -e "$target" && ! -f "$target" ]]; then
+            warn "Refusing to replace non-regular file: $target"
+            return 1
+        fi
+
+        return 0
+    }
+
+    # BACKUP_PATH is set to the created backup path, or left empty when the
+    # target does not exist. A failed backup returns non-zero.
+    local BACKUP_PATH=""
+    backup_before_write() {
+        local target="$1"
+        local timestamp backup suffix=0
+
+        BACKUP_PATH=""
+
+        if [[ ! -e "$target" && ! -L "$target" ]]; then
+            return 0
+        fi
+
+        if ! validate_backup_target "$target"; then
+            return 1
+        fi
+
+        timestamp="$(date +%Y%m%d-%H%M%S)"
+        backup="${target}.backup-${timestamp}-$$"
+
+        while sudo test -e "$backup" || sudo test -L "$backup"; do
+            suffix=$((suffix + 1))
+            backup="${target}.backup-${timestamp}-$$-${suffix}"
+        done
+
+        if ! sudo cp -a -- "$target" "$backup"; then
+            warn "Could not back up $target. Refusing to overwrite."
+            return 1
+        fi
+
+        BACKUP_PATH="$backup"
+        echo "  - Backed up $target to $backup"
+        return 0
+    }
+
+    # --- Detect available modules for the running kernel --------------
+    local have_sch_cake=0
+    local have_tcp_bbr=0
+
+    if command -v modinfo >/dev/null 2>&1; then
+        if modinfo -k "$kernel_release" sch_cake >/dev/null 2>&1; then
+            have_sch_cake=1
+        fi
+        if modinfo -k "$kernel_release" tcp_bbr >/dev/null 2>&1; then
+            have_tcp_bbr=1
+        fi
+    else
+        # Fall back to scanning the module tree when modinfo is missing.
+        if [[ -n "$(find "/lib/modules/$kernel_release" -name 'sch_cake.ko*' -print -quit 2>/dev/null)" ]]; then
+            have_sch_cake=1
+        fi
+        if [[ -n "$(find "/lib/modules/$kernel_release" -name 'tcp_bbr*.ko*' -print -quit 2>/dev/null)" ]]; then
+            have_tcp_bbr=1
+        fi
+    fi
+
+    if [[ "$have_tcp_bbr" -eq 0 ]]; then
+        warn "tcp_bbr module not found for kernel $kernel_release."
+        warn "Skipping BBR + CAKE setup. Re-run this script after updating the kernel."
+        return 0
+    fi
+
+    if [[ "$have_sch_cake" -eq 0 ]]; then
+        warn "sch_cake module not found for kernel $kernel_release."
+        warn "CAKE will not be used; falling back to the fq qdisc."
+    fi
+
+    # --- Load modules --------------------------------------------------
+    # Load each module separately. If CAKE cannot be loaded, keep BBR and
+    # use fq rather than abandoning the whole configuration.
+    if ! sudo modprobe tcp_bbr; then
+        warn "Could not load tcp_bbr."
+        warn "Skipping BBR + CAKE setup."
+        return 0
+    fi
+
+    if [[ "$have_sch_cake" -eq 1 ]]; then
+        if ! sudo modprobe sch_cake; then
+            warn "Could not load sch_cake."
+            warn "Falling back to the fq qdisc."
+            have_sch_cake=0
+        fi
+    fi
+
+    # Build the final list of modules that actually loaded successfully.
+    local -a modules_to_load=(tcp_bbr)
+    if [[ "$have_sch_cake" -eq 1 ]]; then
+        modules_to_load+=(sch_cake)
+    fi
+
+    local available_cc bbr_name=""
+    available_cc="$(sysctl -n net.ipv4.tcp_available_congestion_control 2>/dev/null || true)"
+    if [[ " $available_cc " == *" bbr3 "* ]]; then
+        bbr_name="bbr3"
+    elif [[ " $available_cc " == *" bbr "* ]]; then
+        bbr_name="bbr"
+    fi
+
+    if [[ -z "$bbr_name" ]]; then
+        warn "Neither 'bbr' nor 'bbr3' is listed in tcp_available_congestion_control."
+        warn "Skipping BBR setup. Kernel support may be missing."
+        return 0
+    fi
+    echo "  - Selected congestion control: $bbr_name"
+
+    local qdisc_name="fq"
+    if [[ "$have_sch_cake" -eq 1 ]]; then
+        qdisc_name="cake"
+    fi
+    echo "  - Selected default qdisc: $qdisc_name"
+
+    # --- Prepare all persistent targets --------------------------------
+    local modules_load_file="/etc/modules-load.d/99-bbr-cake.conf"
+    local sysctl_file="/etc/sysctl.d/99-bbr-cake.conf"
+    local dispatcher="/etc/NetworkManager/dispatcher.d/99-cake"
+    local configure_dispatcher=0
+
+    if [[ "$have_sch_cake" -eq 1 && -d /etc/NetworkManager/dispatcher.d ]]; then
+        configure_dispatcher=1
+    fi
+
+    local -a backup_targets=("$modules_load_file" "$sysctl_file")
+    if [[ "$configure_dispatcher" -eq 1 ]]; then
+        backup_targets+=("$dispatcher")
+    fi
+
+    # Validate every target first. No config file is changed if any target
+    # is a symlink or a non-regular file.
+    local target
+    for target in "${backup_targets[@]}"; do
+        if ! validate_backup_target "$target"; then
+            warn "Skipping BBR + CAKE setup without changing persistent files."
+            return 0
+        fi
+    done
+
+    # Create every required backup before overwriting any target. If one
+    # backup fails, abort while all original configuration files are intact.
+    for target in "${backup_targets[@]}"; do
+        if ! backup_before_write "$target"; then
+            warn "A required backup failed. No BBR + CAKE configuration files were overwritten."
+            return 0
+        fi
+    done
+
+    # --- Persist module autoload --------------------------------------
+    if ! printf '%s\n' "${modules_to_load[@]}" |
+        sudo tee "$modules_load_file" >/dev/null; then
+        warn "Could not write $modules_load_file."
+        warn "Skipping the remaining persistent BBR + CAKE configuration."
+        return 0
+    fi
+    echo "  - Modules written to $modules_load_file"
+
+    # --- Persist sysctl settings --------------------------------------
+    # A dedicated file keeps these settings isolated from any other
+    # sysctl configuration on the system.
+    if ! printf '%s\n' \
+        "net.core.default_qdisc = $qdisc_name" \
+        "net.ipv4.tcp_congestion_control = $bbr_name" \
+        | sudo tee "$sysctl_file" >/dev/null; then
+        warn "Could not write $sysctl_file."
+        return 0
+    fi
+    echo "  - sysctl configuration written to $sysctl_file"
+
+    # --- Apply to the running system ----------------------------------
+    if sudo sysctl --system >/dev/null 2>&1; then
+        echo "  - sysctl configuration applied."
+    else
+        warn "sysctl --system failed; applying keys individually."
+        if ! sudo sysctl -w "net.core.default_qdisc=$qdisc_name" >/dev/null 2>&1; then
+            warn "Could not set net.core.default_qdisc."
+        fi
+        if ! sudo sysctl -w "net.ipv4.tcp_congestion_control=$bbr_name" >/dev/null 2>&1; then
+            warn "Could not set net.ipv4.tcp_congestion_control."
+        fi
+    fi
+
+    # --- Verify the effective values ----------------------------------
+    local effective_cc effective_qdisc
+    effective_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"
+    effective_qdisc="$(sysctl -n net.core.default_qdisc 2>/dev/null || true)"
+
+    if [[ "$effective_cc" == "$bbr_name" ]]; then
+        echo "  - Verified tcp_congestion_control = $effective_cc"
+    else
+        warn "tcp_congestion_control is '$effective_cc', expected '$bbr_name'."
+    fi
+
+    if [[ "$effective_qdisc" == "$qdisc_name" ]]; then
+        echo "  - Verified default_qdisc = $effective_qdisc"
+    else
+        warn "default_qdisc is '$effective_qdisc', expected '$qdisc_name'."
+    fi
+
+    # Note: CAKE is applied with "bandwidth unlimited" (the default when
+    # no bandwidth parameter is given). This provides fair queueing and
+    # flow isolation, but does NOT perform the bandwidth shaping that
+    # SQM typically uses to combat bufferbloat. Set an explicit bandwidth
+    # on the qdisc if you need shaping.
+
+    # --- Re-apply CAKE when NetworkManager brings up interfaces -------
+    # Applying `tc qdisc replace` to the currently active interface would
+    # briefly reset its queueing and could interrupt other users' active
+    # connections. Instead, install a dispatcher script that applies
+    # CAKE to each interface as it comes up. The dispatcher lets `tc`
+    # determine whether CAKE is available and silently skips on failure.
+    if [[ "$configure_dispatcher" -eq 1 ]]; then
+        if printf '%s\n' \
+            '#!/bin/sh' \
+            '# Apply CAKE qdisc to a NetworkManager-managed interface on "up".' \
+            '# Skip silently if tc or the CAKE qdisc is unavailable.' \
+            'IFACE="$1"' \
+            'ACTION="$2"' \
+            '[ "$ACTION" = "up" ] || exit 0' \
+            '[ -n "$IFACE" ] || exit 0' \
+            '[ "$IFACE" = "lo" ] && exit 0' \
+            'command -v tc >/dev/null 2>&1 || exit 0' \
+            '/usr/bin/tc qdisc replace dev "$IFACE" root cake 2>/dev/null || true' \
+            | sudo tee "$dispatcher" >/dev/null; then
+            if sudo chown root:root "$dispatcher" && sudo chmod 755 "$dispatcher"; then
+                echo "  - NetworkManager dispatcher installed at $dispatcher"
+                echo "    (CAKE is re-applied to interfaces as they come up;"
+                echo "     existing connections are not interrupted by this script)"
+            else
+                warn "Could not set root:root ownership and 755 permissions on $dispatcher."
+                warn "NetworkManager may ignore this dispatcher; CAKE will not be re-applied automatically."
+            fi
+        else
+            warn "Could not write $dispatcher."
+            warn "CAKE will not be re-applied automatically on interface up."
+        fi
+    fi
+
+    echo "BBR + CAKE configuration complete."
+}
+
+# --------------------------------------------
+# Configure BBR congestion control + CAKE qdisc
+# --------------------------------------------
+configure_bbr_cake
 
 # --------------------------------------------
 # Set Fish as Default Shell
