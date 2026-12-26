@@ -43,6 +43,7 @@ Item {
     property var deviceOverrides: []
     property var detectedPointerDevices: []
     property string selectedDeviceName: ""
+    property bool deviceOverridesExpanded: false
     property var keyboardLayouts: []
     property var keyboardVariants: []
     property var isoCountries: ({})
@@ -981,12 +982,12 @@ Item {
         Column {
             id: content
             width: parent.width
-            spacing: 11
+            spacing: 8
 
             Column {
                 width: parent.width
                 spacing: 4
-                Text { text: "INPUT"; color: Theme.text; font.family: "Noto Sans"; font.pixelSize: 19; font.weight: Font.Normal }
+                Text { text: "INPUT"; color: Theme.text; font.family: "Noto Sans"; font.pixelSize: 18; font.weight: Font.Normal }
                 Text { text: "Pointer, keyboard and per-device behavior"; color: Theme.textFaint; font.family: Theme.fontFamily; font.pixelSize: 10 }
             }
 
@@ -1041,7 +1042,7 @@ Item {
 
             Column {
                 width: parent.width
-                spacing: 8
+                spacing: 6
 
                 Text {
                     text: "INTERACTIVE MOUSE"
@@ -1053,8 +1054,8 @@ Item {
 
                 Rectangle {
                     width: parent.width
-                    height: 356
-                    radius: 12
+                    height: 316
+                    radius: 10
                     color: Theme.alpha(Theme.text, 0.018)
                     border.width: 1
                     border.color: "#393939"
@@ -1066,21 +1067,21 @@ Item {
 
                         Item {
                             width: parent.width
-                            height: 228
+                            height: 188
 
                             Item {
                                 id: mouseDiagram
                                 width: 174
-                                height: 228
+                                height: 188
                                 anchors.centerIn: parent
 
                                 Rectangle {
                                     id: mouseShell
                                     width: 132
-                                    height: 220
+                                    height: 180
                                     x: (mouseDiagram.width - width) / 2
                                     y: 4
-                                    radius: 64
+                                    radius: 55
                                     color: Theme.bgPanel
                                     border.width: 1
                                     border.color: "#393939"
@@ -1088,10 +1089,10 @@ Item {
 
                                 Rectangle {
                                     x: mouseShell.x + 6
-                                    y: mouseShell.y + 11
+                                    y: mouseShell.y + 10
                                     width: 53
-                                    height: 76
-                                    radius: 26
+                                    height: 62
+                                    radius: 23
                                     color: !page.leftHanded ? Theme.alpha(Theme.accent, 0.24) : Theme.alpha(Theme.text, 0.035)
                                     border.width: 1
                                     border.color: "#393939"
@@ -1124,10 +1125,10 @@ Item {
 
                                 Rectangle {
                                     x: mouseShell.x + 73
-                                    y: mouseShell.y + 11
+                                    y: mouseShell.y + 10
                                     width: 53
-                                    height: 76
-                                    radius: 26
+                                    height: 62
+                                    radius: 23
                                     color: page.leftHanded ? Theme.alpha(Theme.accent, 0.24) : Theme.alpha(Theme.text, 0.035)
                                     border.width: 1
                                     border.color: "#393939"
@@ -1160,9 +1161,9 @@ Item {
 
                                 Rectangle {
                                     x: mouseShell.x + 60
-                                    y: mouseShell.y + 13
+                                    y: mouseShell.y + 12
                                     width: 12
-                                    height: 52
+                                    height: 42
                                     radius: 6
                                     color: page.selectedMouseZone === "wheel" ? Theme.accent : Theme.bgCard
                                     border.width: 1
@@ -1178,9 +1179,9 @@ Item {
 
                                 Rectangle {
                                     x: mouseShell.x + 61
-                                    y: mouseShell.y + 103
+                                    y: mouseShell.y + 88
                                     width: 11
-                                    height: 36
+                                    height: 29
                                     radius: 5
                                     color: Theme.alpha(Theme.text, 0.07)
                                     border.width: 1
@@ -1189,9 +1190,9 @@ Item {
 
                                 Rectangle {
                                     x: mouseShell.x + 61
-                                    y: mouseShell.y + 161
+                                    y: mouseShell.y + 136
                                     width: 11
-                                    height: 35
+                                    height: 27
                                     radius: 5
                                     color: Theme.alpha(Theme.text, 0.04)
                                     border.width: 1
@@ -1216,7 +1217,7 @@ Item {
                             horizontalAlignment: Text.AlignHCenter
                             color: Theme.text
                             font.family: Theme.fontFamily
-                            font.pixelSize: 14
+                            font.pixelSize: 12
                             font.weight: Font.DemiBold
                         }
 
@@ -1536,12 +1537,23 @@ Item {
                 width: parent.width; spacing: 8
                 visible: page.detectedPointerDevices.length > 0 || page.deviceOverrides.length > 0
                 Rectangle { width: parent.width; height: 1; color: "#383838" }
-                Column {
-                    width: parent.width; spacing: 3
-                    Text { text: "PER-DEVICE OVERRIDES"; color: Theme.text; font.family: Theme.fontFamily; font.pixelSize: 13; font.bold: true }
-                    Text { text: page.deviceOverrides.length + " configured · " + page.availablePointerDevices().length + " available"; color: Theme.textFaint; font.family: Theme.monoFont; font.pixelSize: 8 }
+                Row {
+                    width: parent.width; spacing: 8
+                    Column {
+                        width: Math.max(0, parent.width - 66); spacing: 3
+                        Text { text: "PER-DEVICE OVERRIDES"; color: Theme.text; font.family: Theme.fontFamily; font.pixelSize: 12; font.bold: true }
+                        Text { text: page.deviceOverrides.length + " configured · " + page.availablePointerDevices().length + " available"; color: Theme.textFaint; font.family: Theme.monoFont; font.pixelSize: 8 }
+                    }
+                    Button {
+                        text: page.deviceOverridesExpanded ? "Hide" : "Show"
+                        width: 58; height: 26
+                        onClicked: page.deviceOverridesExpanded = !page.deviceOverridesExpanded
+                        background: Rectangle { radius: 6; color: parent.hovered ? Theme.bgPanel : Theme.bgCard; border.width: 1; border.color: "#393939" }
+                        contentItem: Text { text: parent.text; color: Theme.text; font.family: Theme.fontFamily; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    }
                 }
                 Row {
+                    visible: page.deviceOverridesExpanded
                     width: parent.width; spacing: 8
                     ComboBox {
                         id: devicePicker
@@ -1573,7 +1585,7 @@ Item {
 
             Column {
                 width: parent.width; spacing: 10
-                visible: page.deviceOverrides.length >= 1
+                visible: page.deviceOverridesExpanded && page.deviceOverrides.length >= 1
                 Repeater {
                     model: page.deviceOverrides
                     delegate: Rectangle {
@@ -1618,7 +1630,7 @@ Item {
                     }
                 }
             }
-            Text { visible: page.deviceOverrides.length === 0; text: page.detectedPointerDevices.length === 0 ? "No pointer devices detected by Hyprland" : "No device overrides yet — select a device above and choose + Add"; color: Theme.textGhost; font.family: Theme.fontFamily; font.pixelSize: 10; font.italic: true; topPadding: 4 }
+            Text { visible: page.deviceOverridesExpanded && page.deviceOverrides.length === 0; text: page.detectedPointerDevices.length === 0 ? "No pointer devices detected by Hyprland" : "No device overrides yet — select a device above and choose + Add"; color: Theme.textGhost; font.family: Theme.fontFamily; font.pixelSize: 10; font.italic: true; topPadding: 4 }
         }
     }
 
@@ -1953,7 +1965,7 @@ Item {
         property int repeatRate: 25
 
         width: parent ? parent.width : 300
-        height: 94
+        height: 82
 
         readonly property real repeatInterval: repeatRate > 0 ? 1000 / repeatRate : 0
         readonly property real duration: repeatRate > 0 ? Math.max(1000, repeatDelay + repeatInterval * 6) : Math.max(1000, repeatDelay + 100)
@@ -2000,7 +2012,7 @@ Item {
             Canvas {
                 id: repeatTimeline
                 width: parent.width
-                height: 40
+                height: 30
                 antialiasing: true
 
                 Component.onCompleted: requestPaint()

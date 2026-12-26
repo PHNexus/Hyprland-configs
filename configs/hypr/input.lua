@@ -13,7 +13,7 @@ function M.setup()
             kb_variant = "",
             kb_layout = "us",
             accel_profile = "flat",
-            sensitivity = 0,
+            sensitivity = 0.002,
             natural_scroll = false,
             scroll_factor = 1,
             follow_mouse = true,

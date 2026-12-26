@@ -8,8 +8,6 @@ Item {
     property real marginRight: 55
     property real marginTop: 0
     property real marginBottom: 0
-    property real sliderMarginRight: 10
-    property real sectionSpacing: 4
     PwObjectTracker {
         objects: Pipewire.nodes.values
     }
@@ -51,7 +49,7 @@ Item {
         Column {
             id: content
             width: flick.width
-            spacing: 10
+            spacing: 8
 
             Column {
                 width: parent.width
@@ -61,7 +59,7 @@ Item {
                     text: "SOUND"
                     color: Theme.text
                     font.family: Theme.fontFamily
-                    font.pixelSize: 20
+                    font.pixelSize: 18
                     font.weight: Font.Normal
                 }
 
@@ -69,7 +67,7 @@ Item {
                     text: "Output, input and per-application volume"
                     color: Theme.textFaint
                     font.family: Theme.fontFamily
-                    font.pixelSize: 11
+                    font.pixelSize: 10
                 }
             }
 
@@ -83,7 +81,7 @@ Item {
                 id: outputRow
                 property bool hovered: false
                 width: parent.width
-                height: 50
+                height: 46
                 radius: 8
                 color: hovered ? Theme.alpha(Theme.text, 0.055) : Theme.alpha(Theme.text, 0.012)
                 border.width: 1
@@ -186,7 +184,7 @@ Item {
                         property bool active: page.sink?.id === output?.id
 
                         width: parent.width
-                        height: 46
+                        height: 42
                         radius: 8
                         color: active ? Theme.alpha(Theme.text, 0.055) : (hovered ? Theme.alpha(Theme.text, 0.035) : Theme.alpha(Theme.text, 0.012))
                         border.width: 1
@@ -324,7 +322,7 @@ Item {
                 id: inputRow
                 property bool hovered: false
                 width: parent.width
-                height: 50
+                height: 46
                 radius: 8
                 color: hovered ? Theme.alpha(Theme.text, 0.055) : Theme.alpha(Theme.text, 0.012)
                 border.width: 1
@@ -435,7 +433,7 @@ Item {
                         property bool active: page.source?.id === input?.id
 
                         width: parent.width
-                        height: 46
+                        height: 42
                         radius: 8
                         color: active ? Theme.alpha(Theme.text, 0.055) : (hovered ? Theme.alpha(Theme.text, 0.035) : Theme.alpha(Theme.text, 0.012))
                         border.width: 1
@@ -620,7 +618,7 @@ Item {
                         property real streamVolume: stream?.audio?.volume ?? 0
 
                         width: parent.width
-                        height: 48
+                        height: 44
                         radius: 8
                         color: streamMuted ? Theme.alpha(Theme.danger, 0.045) : (hovered ? Theme.alpha(Theme.text, 0.035) : Theme.alpha(Theme.text, 0.012))
                         border.width: 1
@@ -718,7 +716,7 @@ Item {
 
                 Rectangle {
                     width: parent.width
-                    height: 50
+                    height: 46
                     radius: 8
                     visible: page.appStreams.length === 0
                     color: Theme.alpha(Theme.text, 0.015)

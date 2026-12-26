@@ -11,6 +11,7 @@ Item {
     property real marginRight: 55
     property real marginTop: 0
     property real marginBottom: 0
+    property bool showVisualPreviews: false
     readonly property string filePath: Quickshell.env("HOME") + "/.config/hypr/general.lua"
     readonly property string animationFilePath: Quickshell.env("HOME") + "/.config/hypr/animations.lua"
     property string animationSourceText: ""
@@ -1846,7 +1847,7 @@ Item {
             id: content
 
             width: parent.width
-            spacing: 11
+            spacing: 8
 
             Column {
                 width: parent.width
@@ -1856,7 +1857,7 @@ Item {
                     text: "GENERAL"
                     color: Theme.text
                     font.family: "Noto Sans"
-                    font.pixelSize: 19
+                    font.pixelSize: 18
                     font.weight: Font.Normal
                 }
 
@@ -1875,7 +1876,7 @@ Item {
                 spacing: 8
 
                 Text {
-                    width: Math.max(20, parent.width - 202)
+                    width: Math.max(0, parent.width - 286)
                     text: page.statusMessage
                     color: Theme.textFaint
                     font.family: Theme.monoFont
@@ -1929,6 +1930,30 @@ Item {
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+
+                }
+
+                Button {
+                    text: page.showVisualPreviews ? "Hide" : "Previews"
+                    implicitHeight: 28
+                    implicitWidth: 76
+                    onClicked: page.showVisualPreviews = !page.showVisualPreviews
+
+                    background: Rectangle {
+                        radius: 7
+                        color: parent.hovered ? Theme.bgPanel : Theme.bgCard
+                        border.width: 1
+                        border.color: "#393939"
+                    }
+
+                    contentItem: Text {
+                        text: parent.text
+                        color: Theme.text
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -2015,6 +2040,7 @@ Item {
             Rectangle {
                 id: tilingTopologyPreview
 
+                visible: page.showVisualPreviews
                 width: parent.width
                 height: 211
                 radius: 14
@@ -2748,6 +2774,7 @@ Item {
             Rectangle {
                 id: gapFieldPreview
 
+                visible: page.showVisualPreviews
                 width: parent.width
                 height: 222
                 radius: 14
@@ -3134,6 +3161,7 @@ Item {
             Rectangle {
                 id: decorationSurfaceLab
 
+                visible: page.showVisualPreviews
                 width: parent.width
                 height: 251
                 radius: 14
@@ -3720,7 +3748,7 @@ Item {
             }
 
             Text {
-                visible: page.animationFileReady
+                visible: page.showVisualPreviews && page.animationFileReady
                 text: "CURVE VISUALIZER"
                 color: Theme.textDim
                 font.family: Theme.monoFont
@@ -3730,7 +3758,7 @@ Item {
             }
 
             Text {
-                visible: page.animationFileReady
+                visible: page.showVisualPreviews && page.animationFileReady
                 text: "GLOBAL VIEW · SELECT A CURVE TO HIGHLIGHT IT"
                 color: Theme.textFaint
                 font.family: Theme.monoFont
@@ -3739,7 +3767,7 @@ Item {
             }
 
             Flow {
-                visible: page.animationFileReady && page.curveEntries.length > 0
+                visible: page.showVisualPreviews && page.animationFileReady && page.curveEntries.length > 0
                 width: parent.width
                 spacing: 6
 
@@ -3762,7 +3790,7 @@ Item {
             }
 
             Rectangle {
-                visible: page.animationFileReady && page.curveEntries.length > 0
+                visible: page.showVisualPreviews && page.animationFileReady && page.curveEntries.length > 0
                 width: parent.width
                 height: 260
                 radius: 12
