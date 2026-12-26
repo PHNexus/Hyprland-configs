@@ -69,7 +69,7 @@ Item {
     property int blurPasses: 4
     property bool shadowEnabled: true
     property int shadowRange: 16
-    property int shadowRenderPower: 6
+    property int shadowRenderPower: 4
     property bool disableLogo: true
     property bool forceZeroScaling: true
 
@@ -1432,7 +1432,7 @@ Item {
             "blurPasses": 4,
             "shadowEnabled": true,
             "shadowRange": 16,
-            "shadowRenderPower": 6
+            "shadowRenderPower": 4
         };
 
         if (preset === "monolith")
