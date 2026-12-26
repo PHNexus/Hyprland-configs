@@ -2,8 +2,8 @@
     "dock": {
         "enabled": true,
         "autohide": true,
-        "iconSize": 40,
-        "spacing": 0,
+        "iconSize": 45,
+        "spacing": -4,
         "marginBottom": 6,
         "reserveSpace": true,
         "hideDelay": 300,
@@ -12,7 +12,7 @@
         "editorCommand": "code"
     },
     "pill": {
-        "radius": 12,
+        "radius": 16,
         "padding": 6,
         "animationDuration": 350
     },
@@ -29,12 +29,16 @@
     },
     "apps": {
         "pinned": [
-            "com.microsoft.VSCode",
-            "kitty",
+            "thunar",
+            "org.gnome.Calculator",
+            "xyz.chatboxapp.app",
             "helium",
+            "chromium",
+            "kitty",
+            "com.microsoft.VSCode",
             "spotify",
             "steam",
-            "thunar",
+            "org.telegram.desktop",
             "io.github.kolunmi.Bazaar",
             "rootapp-app",
             "discord",
