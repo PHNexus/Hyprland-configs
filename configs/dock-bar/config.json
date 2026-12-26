@@ -2,7 +2,7 @@
     "dock": {
         "enabled": true,
         "autohide": true,
-        "iconSize": 45,
+        "iconSize": 42,
         "spacing": -4,
         "marginBottom": 6,
         "reserveSpace": true,
