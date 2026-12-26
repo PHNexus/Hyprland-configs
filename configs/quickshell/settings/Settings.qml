@@ -25,43 +25,43 @@ FloatingWindow {
     }, {
         "group": "CONNECTIVITY",
         "name": "Network",
-        "short": "5",
+        "short": "3",
         "icon": "\uf1eb",
         "page": "Network"
     }, {
         "group": "CONNECTIVITY",
         "name": "Bluetooth",
-        "short": "6",
+        "short": "4",
         "icon": "󰂯",
         "page": "Bluetooth"
     }, {
         "group": "SYSTEM",
         "name": "Storage",
-        "short": "7",
+        "short": "5",
         "icon": "󰋊",
         "page": "Storage"
     }, {
         "group": "SYSTEM",
         "name": "Power",
-        "short": "9",
+        "short": "6",
         "icon": "󰐥",
         "page": "Power"
     }, {
         "group": "ADVANCED",
         "name": "General",
-        "short": "4",
+        "short": "7",
         "icon": "\uf013",
         "page": "General"
     }, {
         "group": "ADVANCED",
         "name": "Input",
-        "short": "3",
+        "short": "8",
         "icon": "\uf11c",
         "page": "Input"
     }, {
         "group": "ADVANCED",
         "name": "Keybinds",
-        "short": "8",
+        "short": "9",
         "icon": "󰌌",
         "page": "Keybinds"
     }, {
