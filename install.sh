@@ -862,18 +862,39 @@ if ! command -v xdg-user-dirs-update &>/dev/null; then
     sudo pacman -S --needed --noconfirm xdg-user-dirs
 fi
 
+# Ensure "Projects" is present in the global XDG defaults
+# (so every new user account gets it too).
 XDG_DEFAULTS="/etc/xdg/user-dirs.defaults"
-if [[ -f "$XDG_DEFAULTS" ]] && grep -qE '^[[:space:]]*PROJECTS[[:space:]]*=' "$XDG_DEFAULTS"; then
-    sudo sed -i '/^[[:space:]]*PROJECTS[[:space:]]*=/d' "$XDG_DEFAULTS"
-    echo "  - Removed Projects from global XDG defaults."
+if [[ -f "$XDG_DEFAULTS" ]]; then
+    if grep -qE '^[[:space:]]*PROJECTS[[:space:]]*=' "$XDG_DEFAULTS"; then
+        echo "  - Projects already present in global XDG defaults."
+    else
+        echo 'PROJECTS=Projects' | sudo tee -a "$XDG_DEFAULTS" >/dev/null
+        echo "  - Added Projects to global XDG defaults."
+    fi
+else
+    warn "Global XDG defaults file not found at $XDG_DEFAULTS; skipping."
 fi
 
+# Ensure the Projects directory exists and is configured for this user.
+mkdir -p "$HOME/Projects"
+if ! xdg-user-dirs-update --set PROJECTS "$HOME/Projects"; then
+    warn "xdg-user-dirs-update --set PROJECTS failed; falling back to manual edit."
+    USER_DIRS_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
+    if [[ -f "$USER_DIRS_CONFIG" ]] && ! grep -qE '^[[:space:]]*XDG_PROJECTS_DIR[[:space:]]*=' "$USER_DIRS_CONFIG"; then
+        echo 'XDG_PROJECTS_DIR="$HOME/Projects"' >> "$USER_DIRS_CONFIG"
+    fi
+    xdg-user-dirs-update
+fi
+
+# Fallback: if the --set path somehow didn't write, ensure the entry exists.
 USER_DIRS_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
-if [[ -f "$USER_DIRS_CONFIG" ]]; then
-    sed -i '/^[[:space:]]*XDG_PROJECTS_DIR[[:space:]]*=/d' "$USER_DIRS_CONFIG"
+if [[ -f "$USER_DIRS_CONFIG" ]] && ! grep -qE '^[[:space:]]*XDG_PROJECTS_DIR[[:space:]]*=' "$USER_DIRS_CONFIG"; then
+    echo 'XDG_PROJECTS_DIR="$HOME/Projects"' >> "$USER_DIRS_CONFIG"
+    xdg-user-dirs-update
 fi
 
-xdg-user-dirs-update
+echo "  - Projects directory configured: $HOME/Projects"
 
 if command -v xdg-mime &>/dev/null; then
     xdg-mime default thunar.desktop inode/directory
