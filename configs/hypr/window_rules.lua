@@ -60,6 +60,17 @@ function M.setup()
         match = { title = "Picture-in-Picture" },
         float = true,
     })
+    hl.window_rule({
+        name = "Calculator-Float",
+        match = {
+            class = "^(org.gnome.Calculator)$",
+            title = "^(Calculator.*).*$"
+        },
+        float = true,
+        center = true,
+        size = "500 700",
+    })
+
     -- # use if you want to center all floating windows, but it can be annoying if you have a lot of floating windows
     -- hl.window_rule({
     --   name = "center-all-floats",
