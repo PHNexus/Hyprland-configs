@@ -224,6 +224,13 @@ function M.setup()
         size = "1200 700",
         rounding = 16,
     })
+    hl.window_rule({
+    name = "hypr-settings-center",
+    match = { title = "^(Rust-SettingsCenter)$" },
+    float = true,
+    center = true,
+    size = "940 640",
+})
     hl.layer_rule({
         name = "dock-bar",
         match = { namespace = "dock-bar" },
