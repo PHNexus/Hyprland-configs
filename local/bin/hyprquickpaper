@@ -14,8 +14,15 @@ usage() {
     cat <<'USAGE'
 Usage: hyprquickpaper [command]
 
-Picker:    toggle · show · hide
-Control:   start · stop · restart · log · help
+Commands:
+  start    Start the independent HyprQuickpaper shell (default)
+  stop     Stop the independent shell
+  restart  Restart the independent shell
+  toggle   Toggle the wallpaper picker
+  show     Show the wallpaper picker
+  hide     Hide the wallpaper picker
+  log      Display the latest shell log
+  help     Display this help message
 USAGE
 }
 

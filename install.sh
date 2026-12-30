@@ -31,7 +31,8 @@ echo
 # --------------------------------------------
 INSTALLER_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hyprland-installer"
 INSTALLER_STATE_FILE="$INSTALLER_STATE_DIR/steps.state"
-STEPS_APPLIED=0
+STEPS_APPLIED_LIST=()
+STEPS_SKIPPED_LIST=()
 
 state_init() {
     mkdir -p "$INSTALLER_STATE_DIR"
@@ -51,16 +52,18 @@ state_record_step() {
     fi
     printf '%s=%s\n' "$step" "$recipe" >> "$tmp" || { rm -f "$tmp"; return 1; }
     mv -f "$tmp" "$INSTALLER_STATE_FILE" || { rm -f "$tmp"; return 1; }
-    STEPS_APPLIED=$((STEPS_APPLIED + 1))
+    STEPS_APPLIED_LIST+=("$step")
+    echo "✓ [$step] applied"
+}
+
+step_skip() {
+    STEPS_SKIPPED_LIST+=("$1")
+    echo "✓ [$1] up to date"
 }
 
 state_show() {
-    echo "State file: $INSTALLER_STATE_FILE"
-    if [[ ! -f "$INSTALLER_STATE_FILE" ]]; then
-        echo "  (empty)"
-        return 0
-    fi
-    grep -v '^#' "$INSTALLER_STATE_FILE" | sed 's/^/  /'
+    [[ -f "$INSTALLER_STATE_FILE" ]] || { echo "Nothing applied."; return 0; }
+    echo "Applied: $(grep -v '^#' "$INSTALLER_STATE_FILE" | cut -d= -f1 | tr '\n' ' ')"
 }
 
 step_needs_run() {
@@ -86,7 +89,7 @@ if [[ "${RESET_STATE:-0}" == "1" ]]; then
 fi
 
 # --------------------------------------------
-# Verify functions (return 0 if step is still in place)
+# Verify functions
 # --------------------------------------------
 verify_hidraw() {
     [[ -f /etc/udev/rules.d/99-hidraw-browser-access.rules ]]
@@ -357,7 +360,7 @@ if step_needs_run "hidraw" "hidraw-v1" verify_hidraw; then
     configure_hidraw_browser_access
     state_record_step "hidraw" "hidraw-v1"
 else
-    echo "✓ [hidraw] up to date"
+    step_skip "hidraw"
 fi
 
 # --------------------------------------------
@@ -576,8 +579,6 @@ configure_bluetooth_module() {
         warn "systemctl was not found; could not enable bluetooth.service."
     fi
 
-    # Hot-plug recovery: restart bluetoothd and the settings shell when an
-    # adapter is added after boot.
     local hotplug_helper="/usr/local/bin/bluetooth-hotplug-handler"
     local hotplug_rule="/etc/udev/rules.d/51-bluetooth-hotplug.rules"
     local hotplug_tmp
@@ -672,7 +673,7 @@ if step_needs_run "bluetooth" "bluetooth-v2" verify_bluetooth; then
     configure_bluetooth_module
     state_record_step "bluetooth" "bluetooth-v2"
 else
-    echo "✓ [bluetooth] up to date"
+    step_skip "bluetooth"
 fi
 
 # --------------------------------------------
@@ -700,7 +701,7 @@ if step_needs_run "multilib" "multilib-v1" verify_multilib; then
     fi
     state_record_step "multilib" "multilib-v1"
 else
-    echo "✓ [multilib] up to date"
+    step_skip "multilib"
 fi
 
 # --------------------------------------------
@@ -739,7 +740,7 @@ if step_needs_run "aur-helper" "aur-helper-v1" verify_aur_helper; then
     fi
     state_record_step "aur-helper" "aur-helper-v1"
 else
-    echo "✓ [aur-helper] up to date"
+    step_skip "aur-helper"
     if command -v yay &>/dev/null; then
         AUR_HELPER="yay"
     elif command -v paru &>/dev/null; then
@@ -1115,7 +1116,7 @@ if step_needs_run "packages" "$PKG_RECIPE" verify_packages; then
 
     state_record_step "packages" "$PKG_RECIPE"
 else
-    echo "✓ [packages] up to date"
+    step_skip "packages"
 fi
 
 HAS_CLOUDFLARE_WARP=0
@@ -1265,7 +1266,7 @@ if step_needs_run "configs" "$CFG_RECIPE" ""; then
 
     state_record_step "configs" "$CFG_RECIPE"
 else
-    echo "✓ [configs] up to date"
+    step_skip "configs"
 fi
 
 # -----------------------------------------------------------------
@@ -1476,7 +1477,7 @@ chmod +x "$HYPRQUICKPAPER_BIN_DIR/hyprquickpaper"
 echo "  - HyprQuickpaper wrapper installed at $HYPRQUICKPAPER_BIN_DIR/hyprquickpaper"
     state_record_step "hyprquickpaper" "hyprquickpaper-v1"
 else
-    echo "✓ [hyprquickpaper] up to date"
+    step_skip "hyprquickpaper"
 fi
 
 # --------------------------------------------
@@ -1591,7 +1592,7 @@ chmod +x "$SETTINGS_BIN_DIR/settings"
 echo "  - Settings wrapper installed at $SETTINGS_BIN_DIR/settings"
     state_record_step "settings" "settings-v1"
 else
-    echo "✓ [settings] up to date"
+    step_skip "settings"
 fi
 
 # --------------------------------------------
@@ -1642,7 +1643,7 @@ elif step_needs_run "appmanager" "appmanager-v1" verify_appmanager; then
     fi
     state_record_step "appmanager" "appmanager-v1"
 else
-    echo "✓ [appmanager] up to date"
+    step_skip "appmanager"
 fi
 
 # --------------------------------------------
@@ -1751,10 +1752,10 @@ if [[ "${SELECTED_OPTIONAL["artcraft-launcher"]:-0}" -eq 1 ]]; then
         fi
         state_record_step "artcraft" "artcraft-v1"
     else
-        echo "✓ [artcraft] up to date"
+        step_skip "artcraft"
     fi
 elif verify_artcraft; then
-    echo "✓ [artcraft] already installed (not re-selected)"
+    step_skip "artcraft"
 else
     echo
     echo "Skipping ArtCraft Launcher (not selected)."
@@ -1988,7 +1989,7 @@ if step_needs_run "vm-max-map" "vm-max-map-v1" verify_vm_max_map; then
     [[ -z "$SYSCTL_TMP" ]] || rm -f "$SYSCTL_TMP"
     state_record_step "vm-max-map" "vm-max-map-v1"
 else
-    echo "✓ [vm-max-map] up to date"
+    step_skip "vm-max-map"
 fi
 
 # --------------------------------------------
@@ -2044,7 +2045,6 @@ else
     echo "  - No Waybar config found (checked config.jsonc, config and config.json); skipping."
 fi
 
-echo "Reloading Hyprland configurations..."
 hyprctl reload 2>/dev/null || true
 
 # --------------------------------------------
@@ -2191,19 +2191,6 @@ fi
 if command -v update-desktop-database &>/dev/null; then
     update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
     echo "  Desktop database updated."
-fi
-
-echo
-echo "Desktop entries created:"
-found=0
-for entry in btop.desktop nvim.desktop; do
-    if [[ -f "$DESKTOP_DIR/$entry" ]]; then
-        ls -la "$DESKTOP_DIR/$entry"
-        found=1
-    fi
-done
-if [[ "$found" -eq 0 ]]; then
-    echo "  Warning: No desktop entries found"
 fi
 
 # --------------------------------------------
@@ -3002,7 +2989,7 @@ elif step_needs_run "bbr-cake" "bbr-cake-v1" verify_bbr_cake; then
     configure_bbr_cake
     state_record_step "bbr-cake" "bbr-cake-v1"
 else
-    echo "✓ [bbr-cake] up to date"
+    step_skip "bbr-cake"
 fi
 
 # --------------------------------------------
@@ -3037,20 +3024,20 @@ if step_needs_run "fish" "fish-v1" verify_fish; then
     fi
     state_record_step "fish" "fish-v1"
 else
-    echo "✓ [fish] up to date"
+    step_skip "fish"
 fi
 
-echo
-echo "Installer reached the end. Review any warnings above for components that were skipped or need attention."
-echo "Reloading Hyprland configurations..."
 hyprctl reload 2>/dev/null || true
 
-state_show
+echo
+if [[ ${#STEPS_APPLIED_LIST[@]} -gt 0 ]]; then
+    echo "Applied: ${STEPS_APPLIED_LIST[*]}"
+fi
+if [[ ${#STEPS_SKIPPED_LIST[@]} -gt 0 ]]; then
+    echo "Up to date: ${STEPS_SKIPPED_LIST[*]}"
+fi
 
-if [[ -t 0 && "$STEPS_APPLIED" -gt 0 ]]; then
-    read -rp "Would you like to reboot now? [Y/n]: " reboot_choice
-    reboot_choice="${reboot_choice:-Y}"
-    if [[ "$reboot_choice" =~ ^[Yy]$ ]]; then
-        sudo reboot
-    fi
+if [[ -t 0 && ${#STEPS_APPLIED_LIST[@]} -gt 0 ]]; then
+    read -rp "Reboot now? [Y/n]: " r
+    [[ "${r:-Y}" =~ ^[Yy]$ ]] && sudo reboot
 fi
