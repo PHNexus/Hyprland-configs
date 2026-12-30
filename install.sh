@@ -13,8 +13,10 @@ for arg in "$@"; do
     case "$arg" in
         --skip-appmanager) SKIP_APPMANAGER=1 ;;
         --skip-bbr-cake) SKIP_BBR_CAKE=1 ;;
+        --show-state) SHOW_STATE=1 ;;
+        --reset-state) RESET_STATE=1 ;;
         -h | --help)
-            printf 'Usage: %s [--skip-appmanager] [--skip-bbr-cake]\n' "${0##*/}"
+            printf 'Usage: %s [--skip-appmanager] [--skip-bbr-cake] [--show-state] [--reset-state]\n' "${0##*/}"
             exit 0
             ;;
         *) printf 'Warning: ignoring unknown argument: %s\n' "$arg" >&2 ;;
@@ -23,6 +25,172 @@ done
 
 echo "Welcome to Hyprland-configs Installer!"
 echo
+
+# --------------------------------------------
+# Idempotent installer state
+# --------------------------------------------
+INSTALLER_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/hyprland-installer"
+INSTALLER_STATE_FILE="$INSTALLER_STATE_DIR/steps.state"
+STEPS_APPLIED=0
+
+state_init() {
+    mkdir -p "$INSTALLER_STATE_DIR"
+    [[ -f "$INSTALLER_STATE_FILE" ]] || printf '# step=recipe\n' > "$INSTALLER_STATE_FILE"
+}
+
+state_read_step() {
+    [[ -f "$INSTALLER_STATE_FILE" ]] || return 0
+    awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$INSTALLER_STATE_FILE" 2>/dev/null || true
+}
+
+state_record_step() {
+    local step="$1" recipe="$2" tmp
+    tmp="$(mktemp)" || return 1
+    if [[ -f "$INSTALLER_STATE_FILE" ]]; then
+        awk -F= -v k="$step" '$1 != k' "$INSTALLER_STATE_FILE" > "$tmp" || { rm -f "$tmp"; return 1; }
+    fi
+    printf '%s=%s\n' "$step" "$recipe" >> "$tmp" || { rm -f "$tmp"; return 1; }
+    mv -f "$tmp" "$INSTALLER_STATE_FILE" || { rm -f "$tmp"; return 1; }
+    STEPS_APPLIED=$((STEPS_APPLIED + 1))
+}
+
+state_show() {
+    echo "State file: $INSTALLER_STATE_FILE"
+    if [[ ! -f "$INSTALLER_STATE_FILE" ]]; then
+        echo "  (empty)"
+        return 0
+    fi
+    grep -v '^#' "$INSTALLER_STATE_FILE" | sed 's/^/  /'
+}
+
+step_needs_run() {
+    local recorded
+    recorded="$(state_read_step "$1")"
+    [[ -z "$recorded" ]] && return 0
+    [[ "$recorded" != "$2" ]] && return 0
+    if [[ -n "${3:-}" ]] && ! "$3"; then
+        return 0
+    fi
+    return 1
+}
+
+if [[ "${SHOW_STATE:-0}" == "1" ]]; then
+    state_show
+    exit 0
+fi
+
+if [[ "${RESET_STATE:-0}" == "1" ]]; then
+    rm -f "$INSTALLER_STATE_FILE"
+    echo "State reset."
+    exit 0
+fi
+
+# --------------------------------------------
+# Verify functions (return 0 if step is still in place)
+# --------------------------------------------
+verify_hidraw() {
+    [[ -f /etc/udev/rules.d/99-hidraw-browser-access.rules ]]
+}
+
+verify_bluetooth() {
+    [[ -f /etc/bluetooth/main.conf ]] || return 1
+    grep -qE '^[[:space:]]*AutoEnable[[:space:]]*=[[:space:]]*true' /etc/bluetooth/main.conf || return 1
+    [[ -f /etc/udev/rules.d/50-bluetooth.rules ]] || return 1
+    [[ -x /usr/local/bin/bluetooth-hotplug-handler ]] || return 1
+    [[ -f /etc/udev/rules.d/51-bluetooth-hotplug.rules ]] || return 1
+    return 0
+}
+
+verify_multilib() {
+    grep -Eq '^[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf
+}
+
+verify_aur_helper() {
+    command -v yay >/dev/null 2>&1 || command -v paru >/dev/null 2>&1
+}
+
+verify_packages() {
+    local pkg
+    for pkg in "${official_packages[@]}"; do
+        [[ -n "$pkg" ]] || continue
+        pacman -Q "$pkg" >/dev/null 2>&1 || return 1
+    done
+    for pkg in "${aur_packages[@]}"; do
+        [[ -n "$pkg" ]] || continue
+        pacman -Q "$pkg" >/dev/null 2>&1 || return 1
+    done
+    for pkg in "${flatpak_packages[@]}"; do
+        [[ -n "$pkg" ]] || continue
+        flatpak list --user --app 2>/dev/null | grep -q "$pkg" || return 1
+    done
+    for pkg in "${!SELECTED_OPTIONAL[@]}"; do
+        [[ "${SELECTED_OPTIONAL[$pkg]:-0}" -eq 1 ]] || continue
+        case "${PACKAGE_SOURCE[$pkg]:-}" in
+            official|aur) pacman -Q "$pkg" >/dev/null 2>&1 || return 1 ;;
+            flatpak) flatpak list --user --app 2>/dev/null | grep -q "$pkg" || return 1 ;;
+        esac
+    done
+    return 0
+}
+
+verify_hyprquickpaper() {
+    [[ -x "$HOME/.local/bin/hyprquickpaper" ]]
+}
+
+verify_settings() {
+    [[ -x "$HOME/.local/bin/settings" ]]
+}
+
+verify_appmanager() {
+    command -v app-manager >/dev/null 2>&1
+}
+
+verify_artcraft() {
+    [[ -f "$HOME/Applications/ArtCraft-Launcher.AppImage" ]]
+}
+
+verify_dock_bar() {
+    [[ -x "$HOME/.local/bin/dock-bar" ]]
+}
+
+verify_monitors() {
+    [[ -f "$CONFIG_DIR/hypr/monitors.lua" ]]
+}
+
+verify_easyeffects() {
+    [[ -f "$CONFIG_DIR/systemd/user/easyeffects.service" ]]
+}
+
+verify_swaync() {
+    [[ -f "$CONFIG_DIR/systemd/user/swaync.service" ]]
+}
+
+verify_mactahoe() {
+    [[ -d "$HOME/.local/share/icons/MacTahoe" ]]
+}
+
+verify_bbr_cake() {
+    local cc qdisc
+    cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"
+    qdisc="$(sysctl -n net.core.default_qdisc 2>/dev/null || true)"
+    [[ "$cc" == "bbr" || "$cc" == "bbr3" ]] || return 1
+    [[ "$qdisc" == "cake" || "$qdisc" == "fq" ]] || return 1
+    return 0
+}
+
+verify_fish() {
+    local fish_path current
+    fish_path="$(command -v fish 2>/dev/null || true)"
+    [[ -n "$fish_path" ]] || return 1
+    current="$(getent passwd "$USER" | cut -d: -f7)"
+    [[ "$current" == "$fish_path" ]]
+}
+
+verify_vm_max_map() {
+    local v
+    v="$(sysctl -n vm.max_map_count 2>/dev/null || true)"
+    [[ "$v" == "1048576" ]]
+}
 
 # --------------------------------------------
 # WARNING BANNER
@@ -76,6 +244,7 @@ draw_setup_banner() {
 
 draw_setup_banner
 echo
+
 # --------------------------------------------
 # Check OS & Root Execution
 # --------------------------------------------
@@ -98,6 +267,8 @@ if ! sudo -v; then
     echo "Error: sudo access is required."
     exit 1
 fi
+
+state_init
 
 # --------------------------------------------
 # Update the system (Arch does not support partial upgrades)
@@ -135,7 +306,6 @@ configure_hidraw_browser_access() {
         fi
     fi
 
-    # Add existing human accounts (UID >= UID_MIN with a usable login shell).
     while IFS=: read -r account _ account_uid _ _ _ shell_path; do
         [[ "$account_uid" =~ ^[0-9]+$ ]] || continue
         (( account_uid >= uid_min )) || continue
@@ -152,8 +322,6 @@ configure_hidraw_browser_access() {
         fi
     done < <(getent passwd)
 
-    # Applies to HID raw interfaces only. Avoids granting every account access
-    # to every USB device, which would be unnecessarily broad for WebUSB.
     local rule_line='SUBSYSTEM=="hidraw", KERNEL=="hidraw*", GROUP="hidraw-access", MODE="0660"'
     if ! sudo test -f "$rule"; then
         if ! sudo install -D -o root -g root -m 0644 /dev/null "$rule"; then
@@ -185,7 +353,12 @@ configure_hidraw_browser_access() {
     echo "  - This covers devices exposed through hidraw/WebHID; it does not grant blanket WebUSB access to all USB devices."
 }
 
-configure_hidraw_browser_access
+if step_needs_run "hidraw" "hidraw-v1" verify_hidraw; then
+    configure_hidraw_browser_access
+    state_record_step "hidraw" "hidraw-v1"
+else
+    echo "✓ [hidraw] up to date"
+fi
 
 # --------------------------------------------
 # Configure Bluetooth only when relevant
@@ -236,9 +409,6 @@ configure_bluetooth_module() {
     bluetooth_module_service_exists && has_service=1 || true
     bluetooth_module_adapter_detected && has_adapter=1 || true
 
-    # bluez is installed later from packages.txt. If it is listed there,
-    # configure the Bluetooth daemon even when no adapter is connected
-    # yet, so AutoEnable is in place for the first hot-plug.
     if [[ -f "$REPO_DIR/packages.txt" ]] &&
         grep -qE '^[[:space:]]*bluez(-utils)?[[:space:]]*$' "$REPO_DIR/packages.txt"; then
         has_package=1
@@ -406,14 +576,8 @@ configure_bluetooth_module() {
         warn "systemctl was not found; could not enable bluetooth.service."
     fi
 
-    # --- Hot-plug recovery ---
-    # When a USB Bluetooth adapter is connected after boot:
-    #  1. bluetoothd may have started before the adapter existed and
-    #     will not pick it up automatically. Restarting the service
-    #     makes bluetoothd enumerate the new controller.
-    #  2. Quickshell only connects to BlueZ at startup. If the adapter
-    #     did not exist then, the settings shell never sees it.
-    #     Restarting the settings shell re-establishes the connection.
+    # Hot-plug recovery: restart bluetoothd and the settings shell when an
+    # adapter is added after boot.
     local hotplug_helper="/usr/local/bin/bluetooth-hotplug-handler"
     local hotplug_rule="/etc/udev/rules.d/51-bluetooth-hotplug.rules"
     local hotplug_tmp
@@ -422,11 +586,6 @@ configure_bluetooth_module() {
 
     if cat > "$hotplug_tmp" <<'HOTPLUG'
 #!/bin/sh
-# Invoked by udev when a Bluetooth adapter is added.
-# Restarts bluetooth.service so bluetoothd detects the new controller,
-# then restarts the settings shell of the active graphical user so
-# Quickshell reconnects to BlueZ.
-
 /usr/bin/systemctl --no-block restart bluetooth.service
 
 ACTIVE_USER=""
@@ -509,64 +668,85 @@ HOTPLUG
     fi
 }
 
-configure_bluetooth_module
-
+if step_needs_run "bluetooth" "bluetooth-v2" verify_bluetooth; then
+    configure_bluetooth_module
+    state_record_step "bluetooth" "bluetooth-v2"
+else
+    echo "✓ [bluetooth] up to date"
+fi
 
 # --------------------------------------------
 # Ensure multilib repository is enabled
 # --------------------------------------------
-echo
-echo "Ensuring multilib repository is enabled..."
-if ! grep -Eq '^[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf; then
-    if grep -Eq '^#[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf; then
-        sudo sed -i '/^#[[:space:]]*\[multilib\][[:space:]]*$/,/^#[[:space:]]*Include[[:space:]]*=[[:space:]]*\/etc\/pacman\.d\/mirrorlist[[:space:]]*$/ s/^#//' /etc/pacman.conf
-        if grep -Eq '^[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf; then
-            sudo pacman -Syu --noconfirm
-            echo "  - Enabled multilib repository and refreshed package databases."
+if step_needs_run "multilib" "multilib-v1" verify_multilib; then
+    echo
+    echo "Ensuring multilib repository is enabled..."
+    if ! grep -Eq '^[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf; then
+        if grep -Eq '^#[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf; then
+            sudo sed -i '/^#[[:space:]]*\[multilib\][[:space:]]*$/,/^#[[:space:]]*Include[[:space:]]*=[[:space:]]*\/etc\/pacman\.d\/mirrorlist[[:space:]]*$/ s/^#//' /etc/pacman.conf
+            if grep -Eq '^[[:space:]]*\[multilib\][[:space:]]*$' /etc/pacman.conf; then
+                sudo pacman -Syu --noconfirm
+                echo "  - Enabled multilib repository and refreshed package databases."
+            else
+                echo "Error: Could not safely enable multilib. Check /etc/pacman.conf."
+                exit 1
+            fi
         else
-            echo "Error: Could not safely enable multilib. Check /etc/pacman.conf."
+            echo "Error: Could not find the standard multilib section in /etc/pacman.conf."
             exit 1
         fi
     else
-        echo "Error: Could not find the standard multilib section in /etc/pacman.conf."
-        exit 1
+        echo "  - Multilib repository already enabled."
     fi
+    state_record_step "multilib" "multilib-v1"
 else
-    echo "  - Multilib repository already enabled."
+    echo "✓ [multilib] up to date"
 fi
 
 # --------------------------------------------
 # Ensure base-devel and select AUR helper
 # --------------------------------------------
-echo
-echo "Ensuring base-devel and git are installed..."
-sudo pacman -S --needed --noconfirm base-devel git
+if step_needs_run "aur-helper" "aur-helper-v1" verify_aur_helper; then
+    echo
+    echo "Ensuring base-devel and git are installed..."
+    sudo pacman -S --needed --noconfirm base-devel git
 
-AUR_HELPER=""
-if command -v yay &>/dev/null; then
-    AUR_HELPER="yay"
-elif command -v paru &>/dev/null; then
-    AUR_HELPER="paru"
-else
-    echo "AUR helper not found. Installing yay automatically..."
-    YAY_BUILD_DIR="$(mktemp -d /tmp/yay-build.XXXXXX)"
-    if git clone https://aur.archlinux.org/yay.git "$YAY_BUILD_DIR/yay"; then
-        if ! (cd "$YAY_BUILD_DIR/yay" && makepkg -si --noconfirm --needed); then
+    AUR_HELPER=""
+    if command -v yay &>/dev/null; then
+        AUR_HELPER="yay"
+    elif command -v paru &>/dev/null; then
+        AUR_HELPER="paru"
+    else
+        echo "AUR helper not found. Installing yay automatically..."
+        YAY_BUILD_DIR="$(mktemp -d /tmp/yay-build.XXXXXX)"
+        if git clone https://aur.archlinux.org/yay.git "$YAY_BUILD_DIR/yay"; then
+            if ! (cd "$YAY_BUILD_DIR/yay" && makepkg -si --noconfirm --needed); then
+                rm -rf -- "$YAY_BUILD_DIR"
+                echo "Error: yay could not be built or installed." >&2
+                exit 1
+            fi
+        else
             rm -rf -- "$YAY_BUILD_DIR"
-            echo "Error: yay could not be built or installed." >&2
+            echo "Error: Could not clone the yay repository." >&2
             exit 1
         fi
-    else
         rm -rf -- "$YAY_BUILD_DIR"
-        echo "Error: Could not clone the yay repository." >&2
-        exit 1
+        if ! command -v yay &>/dev/null; then
+            echo "Error: yay installation failed." >&2
+            exit 1
+        fi
+        AUR_HELPER="yay"
     fi
-    rm -rf -- "$YAY_BUILD_DIR"
-    if ! command -v yay &>/dev/null; then
-        echo "Error: yay installation failed." >&2
-        exit 1
+    state_record_step "aur-helper" "aur-helper-v1"
+else
+    echo "✓ [aur-helper] up to date"
+    if command -v yay &>/dev/null; then
+        AUR_HELPER="yay"
+    elif command -v paru &>/dev/null; then
+        AUR_HELPER="paru"
+    else
+        AUR_HELPER=""
     fi
-    AUR_HELPER="yay"
 fi
 
 echo "Using AUR helper: $AUR_HELPER"
@@ -863,79 +1043,80 @@ if [[ ${#optional_packages[@]} -gt 0 ]]; then
     read_optional_selection
 fi
 
-if [[ ${#official_packages[@]} -gt 0 ]]; then
-    echo "Installing required official packages via pacman..."
-    sudo pacman -S --needed --noconfirm "${official_packages[@]}"
-fi
+PKG_RECIPE="packages-$(sha256sum "$REPO_DIR/packages.txt" 2>/dev/null | cut -d' ' -f1 | head -c 16 || echo nofile)"
 
-if [[ ${#aur_packages[@]} -gt 0 ]]; then
-    echo "Installing required AUR packages via $AUR_HELPER..."
-    aur_install "${aur_packages[@]}"
-fi
-
-FLATPAK_READY=0
-if command -v flatpak >/dev/null 2>&1; then
-    if flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
-        FLATPAK_READY=1
-    else
-        warn "Could not configure Flathub; Flatpak installations may be skipped."
+if step_needs_run "packages" "$PKG_RECIPE" verify_packages; then
+    if [[ ${#official_packages[@]} -gt 0 ]]; then
+        echo "Installing required official packages via pacman..."
+        sudo pacman -S --needed --noconfirm "${official_packages[@]}"
     fi
-else
-    echo "  - Flatpak is not installed; Flatpak applications will be skipped."
-fi
 
-for package in "${flatpak_packages[@]}"; do
-    if [[ "$FLATPAK_READY" -eq 1 ]]; then
-        echo "Installing required Flatpak: $package..."
-        if ! flatpak install --user -y flathub "$package"; then
-            warn "Failed to install Flatpak '$package'; continuing."
+    if [[ ${#aur_packages[@]} -gt 0 ]]; then
+        echo "Installing required AUR packages via $AUR_HELPER..."
+        aur_install "${aur_packages[@]}"
+    fi
+
+    FLATPAK_READY=0
+    if command -v flatpak >/dev/null 2>&1; then
+        if flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
+            FLATPAK_READY=1
+        else
+            warn "Could not configure Flathub; Flatpak installations may be skipped."
         fi
     else
-        warn "Cannot install Flatpak '$package' because Flatpak or Flathub is unavailable."
+        echo "  - Flatpak is not installed; Flatpak applications will be skipped."
     fi
-done
 
-install_optional_package() {
-    local package="$1"
-    local source="${PACKAGE_SOURCE["$package"]}"
-
-    case "$source" in
-        official)
-            sudo pacman -S --needed --noconfirm "$package"
-            ;;
-        aur)
-            aur_install "$package"
-            ;;
-        flatpak)
-            if [[ "$FLATPAK_READY" -ne 1 ]]; then
-                warn "Cannot install $package because Flatpak or Flathub is unavailable."
-                return 1
+    for package in "${flatpak_packages[@]}"; do
+        if [[ "$FLATPAK_READY" -eq 1 ]]; then
+            echo "Installing required Flatpak: $package..."
+            if ! flatpak install --user -y flathub "$package"; then
+                warn "Failed to install Flatpak '$package'; continuing."
             fi
-            flatpak install --user -y flathub "$package"
-            ;;
-        *)
-            warn "Unknown package source for $package."
-            return 1
-            ;;
-    esac
-}
+        else
+            warn "Cannot install Flatpak '$package' because Flatpak or Flathub is unavailable."
+        fi
+    done
 
-echo
-echo "Installing selected optional applications..."
+    install_optional_package() {
+        local package="$1"
+        local source="${PACKAGE_SOURCE["$package"]}"
 
-for package in "${optional_packages[@]}"; do
-    [[ "${SELECTED_OPTIONAL["$package"]:-0}" -eq 1 ]] || continue
-    if [[ "$package" == "artcraft-launcher" ]]; then
-        continue
-    fi
+        case "$source" in
+            official) sudo pacman -S --needed --noconfirm "$package" ;;
+            aur) aur_install "$package" ;;
+            flatpak)
+                if [[ "$FLATPAK_READY" -ne 1 ]]; then
+                    warn "Cannot install $package because Flatpak or Flathub is unavailable."
+                    return 1
+                fi
+                flatpak install --user -y flathub "$package"
+                ;;
+            *) warn "Unknown package source for $package."; return 1 ;;
+        esac
+    }
 
-    echo "Installing $package..."
-    if install_optional_package "$package"; then
-        INSTALLED_OPTIONAL["$package"]=1
-    else
-        warn "Could not install optional application: $package"
-    fi
-done
+    echo
+    echo "Installing selected optional applications..."
+
+    for package in "${optional_packages[@]}"; do
+        [[ "${SELECTED_OPTIONAL["$package"]:-0}" -eq 1 ]] || continue
+        if [[ "$package" == "artcraft-launcher" ]]; then
+            continue
+        fi
+
+        echo "Installing $package..."
+        if install_optional_package "$package"; then
+            INSTALLED_OPTIONAL["$package"]=1
+        else
+            warn "Could not install optional application: $package"
+        fi
+    done
+
+    state_record_step "packages" "$PKG_RECIPE"
+else
+    echo "✓ [packages] up to date"
+fi
 
 HAS_CLOUDFLARE_WARP=0
 if [[ -n "${SEEN_PACKAGES["cloudflare-warp-bin"]:-}" ]] && pacman -Q cloudflare-warp-bin >/dev/null 2>&1; then
@@ -950,8 +1131,7 @@ if pacman -Q helium-browser-bin >/dev/null 2>&1; then
 fi
 
 HAS_EASYEFFECTS=0
-if [[ "${INSTALLED_OPTIONAL["easyeffects"]:-0}" -eq 1 ]] &&
-    pacman -Q easyeffects >/dev/null 2>&1; then
+if pacman -Q easyeffects >/dev/null 2>&1; then
     HAS_EASYEFFECTS=1
 fi
 
@@ -973,8 +1153,6 @@ if ! command -v xdg-user-dirs-update &>/dev/null; then
     sudo pacman -S --needed --noconfirm xdg-user-dirs
 fi
 
-# Ensure "Projects" is present in the global XDG defaults
-# (so every new user account gets it too).
 XDG_DEFAULTS="/etc/xdg/user-dirs.defaults"
 if [[ -f "$XDG_DEFAULTS" ]]; then
     if grep -qE '^[[:space:]]*PROJECTS[[:space:]]*=' "$XDG_DEFAULTS"; then
@@ -987,7 +1165,6 @@ else
     warn "Global XDG defaults file not found at $XDG_DEFAULTS; skipping."
 fi
 
-# Ensure the Projects directory exists and is configured for this user.
 mkdir -p "$HOME/Projects"
 if ! xdg-user-dirs-update --set PROJECTS "$HOME/Projects"; then
     warn "xdg-user-dirs-update --set PROJECTS failed; falling back to manual edit."
@@ -998,7 +1175,6 @@ if ! xdg-user-dirs-update --set PROJECTS "$HOME/Projects"; then
     xdg-user-dirs-update
 fi
 
-# Fallback: if the --set path somehow didn't write, ensure the entry exists.
 USER_DIRS_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs"
 if [[ -f "$USER_DIRS_CONFIG" ]] && ! grep -qE '^[[:space:]]*XDG_PROJECTS_DIR[[:space:]]*=' "$USER_DIRS_CONFIG"; then
     echo 'XDG_PROJECTS_DIR="$HOME/Projects"' >> "$USER_DIRS_CONFIG"
@@ -1057,31 +1233,39 @@ fi
 # --------------------------------------------
 # Install configurations & Wallpapers
 # --------------------------------------------
-echo
-echo "Installing dotfiles configurations..."
+CFG_RECIPE="configs-$(find "$REPO_DIR/configs" -type f -exec sha256sum {} + 2>/dev/null | sort | sha256sum | cut -d' ' -f1 | head -c 16 || echo nodir)"
 
-mkdir -p "$CONFIG_DIR"
+if step_needs_run "configs" "$CFG_RECIPE" ""; then
+    echo
+    echo "Installing dotfiles configurations..."
 
-for config in "${configs[@]}"; do
-    if [[ -d "$REPO_DIR/configs/$config" ]]; then
-        rm -rf "${CONFIG_DIR:?}/$config"
-        cp -r "$REPO_DIR/configs/$config" "$CONFIG_DIR/"
-        echo "  - Installed config: $config"
+    mkdir -p "$CONFIG_DIR"
+
+    for config in "${configs[@]}"; do
+        if [[ -d "$REPO_DIR/configs/$config" ]]; then
+            rm -rf "${CONFIG_DIR:?}/$config"
+            cp -r "$REPO_DIR/configs/$config" "$CONFIG_DIR/"
+            echo "  - Installed config: $config"
+        fi
+    done
+
+    if [[ -f "$CONFIG_DIR/fastfetch/storage.sh" ]]; then
+        chmod +x "$CONFIG_DIR/fastfetch/storage.sh"
+        echo "  - Granted execution permission to fastfetch storage.sh"
     fi
-done
 
-if [[ -f "$CONFIG_DIR/fastfetch/storage.sh" ]]; then
-    chmod +x "$CONFIG_DIR/fastfetch/storage.sh"
-    echo "  - Granted execution permission to fastfetch storage.sh"
-fi
+    if [[ -f "$REPO_DIR/configs/starship.toml" ]]; then
+        cp -f "$REPO_DIR/configs/starship.toml" "$CONFIG_DIR/"
+    fi
 
-if [[ -f "$REPO_DIR/configs/starship.toml" ]]; then
-    cp -f "$REPO_DIR/configs/starship.toml" "$CONFIG_DIR/"
-fi
+    if [[ -d "$REPO_DIR/Wallpapers" ]]; then
+        mkdir -p "$PICTURES_DIR/Wallpapers"
+        cp -ru "$REPO_DIR/Wallpapers/." "$PICTURES_DIR/Wallpapers/"
+    fi
 
-if [[ -d "$REPO_DIR/Wallpapers" ]]; then
-    mkdir -p "$PICTURES_DIR/Wallpapers"
-    cp -ru "$REPO_DIR/Wallpapers/." "$PICTURES_DIR/Wallpapers/"
+    state_record_step "configs" "$CFG_RECIPE"
+else
+    echo "✓ [configs] up to date"
 fi
 
 # -----------------------------------------------------------------
@@ -1173,6 +1357,7 @@ echo "Installing HyprQuickpaper wrapper script..."
 HYPRQUICKPAPER_BIN_DIR="$HOME/.local/bin"
 mkdir -p "$HYPRQUICKPAPER_BIN_DIR"
 
+if step_needs_run "hyprquickpaper" "hyprquickpaper-v1" verify_hyprquickpaper; then
 cat <<'EOF' > "$HYPRQUICKPAPER_BIN_DIR/hyprquickpaper"
 #!/usr/bin/env bash
 # Start HyprQuickpaper independently or send it an IPC action.
@@ -1289,6 +1474,10 @@ EOF
 
 chmod +x "$HYPRQUICKPAPER_BIN_DIR/hyprquickpaper"
 echo "  - HyprQuickpaper wrapper installed at $HYPRQUICKPAPER_BIN_DIR/hyprquickpaper"
+    state_record_step "hyprquickpaper" "hyprquickpaper-v1"
+else
+    echo "✓ [hyprquickpaper] up to date"
+fi
 
 # --------------------------------------------
 # Install and Configure Settings Wrapper
@@ -1299,6 +1488,7 @@ echo "Installing Settings wrapper script..."
 SETTINGS_BIN_DIR="$HOME/.local/bin"
 mkdir -p "$SETTINGS_BIN_DIR"
 
+if step_needs_run "settings" "settings-v1" verify_settings; then
 cat <<'EOF' > "$SETTINGS_BIN_DIR/settings"
 #!/usr/bin/env bash
 set -uo pipefail
@@ -1399,6 +1589,10 @@ EOF
 
 chmod +x "$SETTINGS_BIN_DIR/settings"
 echo "  - Settings wrapper installed at $SETTINGS_BIN_DIR/settings"
+    state_record_step "settings" "settings-v1"
+else
+    echo "✓ [settings] up to date"
+fi
 
 # --------------------------------------------
 # Install AppManager (AppImage manager)
@@ -1408,147 +1602,159 @@ echo "Installing AppManager..."
 
 if [[ "${SKIP_APPMANAGER:-0}" == "1" ]]; then
     echo "  - Skipping AppManager (--skip-appmanager)"
-elif ! command -v curl &>/dev/null; then
-    echo "  - curl not found, skipping AppManager"
-elif ! command -v jq &>/dev/null; then
-    echo "  - jq not found, skipping AppManager"
-else
-    echo "  - Fetching latest AppManager release..."
-
-    API_URL="https://api.github.com/repos/PHNexus/AppManager/releases/latest"
-    APPIMAGE_URL=$(curl -fsSL "$API_URL" 2>/dev/null |
-        jq -r '[.assets[]? | select(.name | endswith(".AppImage")) | .browser_download_url][0] // empty' 2>/dev/null || true)
-
-    if [[ -z "$APPIMAGE_URL" || "$APPIMAGE_URL" == "null" ]]; then
-        echo "  - Warning: no AppImage found in latest release"
+elif step_needs_run "appmanager" "appmanager-v1" verify_appmanager; then
+    if ! command -v curl &>/dev/null; then
+        echo "  - curl not found, skipping AppManager"
+    elif ! command -v jq &>/dev/null; then
+        echo "  - jq not found, skipping AppManager"
     else
-        APPIMAGE_TMP="/tmp/AppManager.AppImage"
+        echo "  - Fetching latest AppManager release..."
 
-        echo "  - Downloading $(basename "$APPIMAGE_URL")..."
-        if curl -fsSL "$APPIMAGE_URL" -o "$APPIMAGE_TMP"; then
-            chmod +x "$APPIMAGE_TMP"
+        API_URL="https://api.github.com/repos/PHNexus/AppManager/releases/latest"
+        APPIMAGE_URL=$(curl -fsSL "$API_URL" 2>/dev/null |
+            jq -r '[.assets[]? | select(.name | endswith(".AppImage")) | .browser_download_url][0] // empty' 2>/dev/null || true)
 
-            echo "  - Installing AppManager..."
-            if "$APPIMAGE_TMP" install "$APPIMAGE_TMP" &>/dev/null; then
-                echo "  - AppManager installed successfully"
-            else
-                echo "  - Warning: AppManager self-install failed"
-            fi
-
-            rm -f "$APPIMAGE_TMP"
-
-            if ls "$HOME/.local/share/applications" 2>/dev/null | grep -qi "appmanager\|app-manager"; then
-                echo "  - Desktop entry registered (should appear in wofi/rofi)"
-            fi
+        if [[ -z "$APPIMAGE_URL" || "$APPIMAGE_URL" == "null" ]]; then
+            echo "  - Warning: no AppImage found in latest release"
         else
-            echo "  - Warning: failed to download AppManager"
+            APPIMAGE_TMP="/tmp/AppManager.AppImage"
+
+            echo "  - Downloading $(basename "$APPIMAGE_URL")..."
+            if curl -fsSL "$APPIMAGE_URL" -o "$APPIMAGE_TMP"; then
+                chmod +x "$APPIMAGE_TMP"
+
+                echo "  - Installing AppManager..."
+                if "$APPIMAGE_TMP" install "$APPIMAGE_TMP" &>/dev/null; then
+                    echo "  - AppManager installed successfully"
+                else
+                    echo "  - Warning: AppManager self-install failed"
+                fi
+
+                rm -f "$APPIMAGE_TMP"
+
+                if ls "$HOME/.local/share/applications" 2>/dev/null | grep -qi "appmanager\|app-manager"; then
+                    echo "  - Desktop entry registered (should appear in wofi/rofi)"
+                fi
+            else
+                echo "  - Warning: failed to download AppManager"
+            fi
         fi
     fi
+    state_record_step "appmanager" "appmanager-v1"
+else
+    echo "✓ [appmanager] up to date"
 fi
 
 # --------------------------------------------
 # Install selected ArtCraft Launcher and import into AppManager
 # --------------------------------------------
 if [[ "${SELECTED_OPTIONAL["artcraft-launcher"]:-0}" -eq 1 ]]; then
-    echo
-    echo "Installing ArtCraft Launcher..."
+    if step_needs_run "artcraft" "artcraft-v1" verify_artcraft; then
+        echo
+        echo "Installing ArtCraft Launcher..."
 
-    if ! command -v curl &>/dev/null || ! command -v jq &>/dev/null; then
-        echo "Warning: curl and jq are required. Skipping ArtCraft Launcher."
-    else
-        case "$(uname -m)" in
-            x86_64|amd64)  ARTCRAFT_ARCH="x86_64" ;;
-            aarch64|arm64) ARTCRAFT_ARCH="aarch64" ;;
-            *)
-                ARTCRAFT_ARCH=""
-                echo "Warning: Unsupported architecture. Skipping ArtCraft Launcher."
-                ;;
-        esac
+        if ! command -v curl &>/dev/null || ! command -v jq &>/dev/null; then
+            echo "Warning: curl and jq are required. Skipping ArtCraft Launcher."
+        else
+            case "$(uname -m)" in
+                x86_64|amd64)  ARTCRAFT_ARCH="x86_64" ;;
+                aarch64|arm64) ARTCRAFT_ARCH="aarch64" ;;
+                *)
+                    ARTCRAFT_ARCH=""
+                    echo "Warning: Unsupported architecture. Skipping ArtCraft Launcher."
+                    ;;
+            esac
 
-        if [[ -n "$ARTCRAFT_ARCH" ]]; then
-            ARTCRAFT_API="https://api.github.com/repos/storytold/craft-launcher/releases/latest"
-            ARTCRAFT_RELEASE="$(curl -fsSL --retry 2 "$ARTCRAFT_API" 2>/dev/null || true)"
+            if [[ -n "$ARTCRAFT_ARCH" ]]; then
+                ARTCRAFT_API="https://api.github.com/repos/storytold/craft-launcher/releases/latest"
+                ARTCRAFT_RELEASE="$(curl -fsSL --retry 2 "$ARTCRAFT_API" 2>/dev/null || true)"
 
-            if [[ -z "$ARTCRAFT_RELEASE" ]]; then
-                echo "Warning: Could not fetch ArtCraft release information. Skipping."
-                ARTCRAFT_URL=""
-                ARTCRAFT_DIGEST=""
-            else
-                ARTCRAFT_URL="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
-                    [.assets[]? | select(.name | endswith($suffix))][0].browser_download_url // empty
-                ' <<<"$ARTCRAFT_RELEASE" 2>/dev/null || true)"
-
-                ARTCRAFT_DIGEST="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
-                    [.assets[]? | select(.name | endswith($suffix))][0].digest // empty
-                ' <<<"$ARTCRAFT_RELEASE" 2>/dev/null || true)"
-            fi
-
-            if [[ -z "$ARTCRAFT_URL" ]]; then
-                echo "Warning: Could not find the latest AppImage."
-            else
-                ARTCRAFT_DIR="$HOME/Applications"
-                ARTCRAFT_APP="$ARTCRAFT_DIR/ArtCraft-Launcher.AppImage"
-                mkdir -p "$ARTCRAFT_DIR"
-                ARTCRAFT_TMP="$(mktemp "$ARTCRAFT_DIR/.artcraft.XXXXXX")"
-
-                if curl -fL --retry 3 "$ARTCRAFT_URL" -o "$ARTCRAFT_TMP"; then
-                    ARTCRAFT_VALID=1
-
-                    if [[ "$ARTCRAFT_DIGEST" == sha256:* ]]; then
-                        ARTCRAFT_EXPECTED="${ARTCRAFT_DIGEST#sha256:}"
-                        ARTCRAFT_ACTUAL="$(sha256sum "$ARTCRAFT_TMP" | awk '{print $1}')"
-
-                        if [[ "$ARTCRAFT_EXPECTED" != "$ARTCRAFT_ACTUAL" ]]; then
-                            ARTCRAFT_VALID=0
-                            echo "Warning: SHA-256 mismatch."
-                        fi
-                    fi
-
-                    if [[ "$ARTCRAFT_VALID" -eq 1 && -s "$ARTCRAFT_TMP" ]]; then
-                        chmod 755 "$ARTCRAFT_TMP"
-                        mv -f "$ARTCRAFT_TMP" "$ARTCRAFT_APP"
-                        echo "  - Downloaded: $ARTCRAFT_APP"
-
-                        hash -r
-                        export PATH="$HOME/.local/bin:$PATH"
-
-                        if command -v app-manager >/dev/null 2>&1; then
-                            echo "  - Registering via AppManager..."
-                            if app-manager install "$ARTCRAFT_APP" >/dev/null 2>&1; then
-                                ARTCRAFT_REGISTERED=0
-                                if [[ -f "$HOME/.local/share/app-manager/installations.json" ]] && command -v jq >/dev/null 2>&1; then
-                                    ARTCRAFT_DESKTOP="$(jq -r '
-                                        .installations[]?
-                                        | select(.name | test("ArtCraft"; "i"))
-                                        | .desktop_file // empty
-                                    ' "$HOME/.local/share/app-manager/installations.json" 2>/dev/null | head -1)"
-                                    if [[ -n "$ARTCRAFT_DESKTOP" && -f "$ARTCRAFT_DESKTOP" ]]; then
-                                        ARTCRAFT_REGISTERED=1
-                                        echo "  - Registered: $ARTCRAFT_DESKTOP"
-                                    fi
-                                fi
-                                if [[ "$ARTCRAFT_REGISTERED" -eq 0 ]]; then
-                                    echo "  - Warning: AppManager reported success but no .desktop was found"
-                                fi
-                            else
-                                echo "  - Warning: AppManager install failed; AppImage left at $ARTCRAFT_APP"
-                            fi
-                            INSTALLED_OPTIONAL["artcraft-launcher"]=1
-                        else
-                            echo "  - Warning: app-manager CLI not available after install"
-                            echo "  - AppImage left at $ARTCRAFT_APP"
-                            echo "  - Register manually: app-manager install \"$ARTCRAFT_APP\""
-                            INSTALLED_OPTIONAL["artcraft-launcher"]=1
-                        fi
-                    fi
+                if [[ -z "$ARTCRAFT_RELEASE" ]]; then
+                    echo "Warning: Could not fetch ArtCraft release information. Skipping."
+                    ARTCRAFT_URL=""
+                    ARTCRAFT_DIGEST=""
                 else
-                    echo "Warning: ArtCraft Launcher download failed."
+                    ARTCRAFT_URL="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
+                        [.assets[]? | select(.name | endswith($suffix))][0].browser_download_url // empty
+                    ' <<<"$ARTCRAFT_RELEASE" 2>/dev/null || true)"
+
+                    ARTCRAFT_DIGEST="$(jq -r --arg suffix "-linux-${ARTCRAFT_ARCH}.AppImage" '
+                        [.assets[]? | select(.name | endswith($suffix))][0].digest // empty
+                    ' <<<"$ARTCRAFT_RELEASE" 2>/dev/null || true)"
                 fi
 
-                rm -f "$ARTCRAFT_TMP"
+                if [[ -z "$ARTCRAFT_URL" ]]; then
+                    echo "Warning: Could not find the latest AppImage."
+                else
+                    ARTCRAFT_DIR="$HOME/Applications"
+                    ARTCRAFT_APP="$ARTCRAFT_DIR/ArtCraft-Launcher.AppImage"
+                    mkdir -p "$ARTCRAFT_DIR"
+                    ARTCRAFT_TMP="$(mktemp "$ARTCRAFT_DIR/.artcraft.XXXXXX")"
+
+                    if curl -fL --retry 3 "$ARTCRAFT_URL" -o "$ARTCRAFT_TMP"; then
+                        ARTCRAFT_VALID=1
+
+                        if [[ "$ARTCRAFT_DIGEST" == sha256:* ]]; then
+                            ARTCRAFT_EXPECTED="${ARTCRAFT_DIGEST#sha256:}"
+                            ARTCRAFT_ACTUAL="$(sha256sum "$ARTCRAFT_TMP" | awk '{print $1}')"
+
+                            if [[ "$ARTCRAFT_EXPECTED" != "$ARTCRAFT_ACTUAL" ]]; then
+                                ARTCRAFT_VALID=0
+                                echo "Warning: SHA-256 mismatch."
+                            fi
+                        fi
+
+                        if [[ "$ARTCRAFT_VALID" -eq 1 && -s "$ARTCRAFT_TMP" ]]; then
+                            chmod 755 "$ARTCRAFT_TMP"
+                            mv -f "$ARTCRAFT_TMP" "$ARTCRAFT_APP"
+                            echo "  - Downloaded: $ARTCRAFT_APP"
+
+                            hash -r
+                            export PATH="$HOME/.local/bin:$PATH"
+
+                            if command -v app-manager >/dev/null 2>&1; then
+                                echo "  - Registering via AppManager..."
+                                if app-manager install "$ARTCRAFT_APP" >/dev/null 2>&1; then
+                                    ARTCRAFT_REGISTERED=0
+                                    if [[ -f "$HOME/.local/share/app-manager/installations.json" ]] && command -v jq >/dev/null 2>&1; then
+                                        ARTCRAFT_DESKTOP="$(jq -r '
+                                            .installations[]?
+                                            | select(.name | test("ArtCraft"; "i"))
+                                            | .desktop_file // empty
+                                        ' "$HOME/.local/share/app-manager/installations.json" 2>/dev/null | head -1)"
+                                        if [[ -n "$ARTCRAFT_DESKTOP" && -f "$ARTCRAFT_DESKTOP" ]]; then
+                                            ARTCRAFT_REGISTERED=1
+                                            echo "  - Registered: $ARTCRAFT_DESKTOP"
+                                        fi
+                                    fi
+                                    if [[ "$ARTCRAFT_REGISTERED" -eq 0 ]]; then
+                                        echo "  - Warning: AppManager reported success but no .desktop was found"
+                                    fi
+                                else
+                                    echo "  - Warning: AppManager install failed; AppImage left at $ARTCRAFT_APP"
+                                fi
+                                INSTALLED_OPTIONAL["artcraft-launcher"]=1
+                            else
+                                echo "  - Warning: app-manager CLI not available after install"
+                                echo "  - AppImage left at $ARTCRAFT_APP"
+                                echo "  - Register manually: app-manager install \"$ARTCRAFT_APP\""
+                                INSTALLED_OPTIONAL["artcraft-launcher"]=1
+                            fi
+                        fi
+                    else
+                        echo "Warning: ArtCraft Launcher download failed."
+                    fi
+
+                    rm -f "$ARTCRAFT_TMP"
+                fi
             fi
         fi
+        state_record_step "artcraft" "artcraft-v1"
+    else
+        echo "✓ [artcraft] up to date"
     fi
+elif verify_artcraft; then
+    echo "✓ [artcraft] already installed (not re-selected)"
 else
     echo
     echo "Skipping ArtCraft Launcher (not selected)."
@@ -1632,6 +1838,7 @@ if [[ ${#monitor_entries[@]} -gt 1 ]]; then
     done
 fi
 
+first_monitor=""
 mkdir -p "$(dirname "$MONITORS_LUA_CONFIG")"
 
 {
@@ -1660,7 +1867,6 @@ mkdir -p "$(dirname "$MONITORS_LUA_CONFIG")"
         echo "    hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = 1 })"
     else
         pos_x=0
-        first_monitor=""
 
         for i in "${!monitor_entries[@]}"; do
             entry="${monitor_entries[$i]}"
@@ -1723,62 +1929,67 @@ fi
 # --------------------------------------------
 # Configure vm.max_map_count for games
 # --------------------------------------------
-echo
-echo "Configuring vm.max_map_count for heavy games..."
+if step_needs_run "vm-max-map" "vm-max-map-v1" verify_vm_max_map; then
+    echo
+    echo "Configuring vm.max_map_count for heavy games..."
 
-SYSCTL_CONF="/etc/sysctl.d/99-max_map_count.conf"
-SYSCTL_KEY="vm.max_map_count"
-SYSCTL_VALUE="1048576"
-SYSCTL_TMP="$(mktemp)"
+    SYSCTL_CONF="/etc/sysctl.d/99-max_map_count.conf"
+    SYSCTL_KEY="vm.max_map_count"
+    SYSCTL_VALUE="1048576"
+    SYSCTL_TMP="$(mktemp)"
 
-if [[ -f "$SYSCTL_CONF" ]]; then
-    if ! awk \
-        '!/^[[:space:]]*vm[.]max_map_count[[:space:]]*=/' \
-        "$SYSCTL_CONF" > "$SYSCTL_TMP"; then
-        rm -f "$SYSCTL_TMP"
-        warn "Could not read $SYSCTL_CONF; skipping vm.max_map_count setup."
-        SYSCTL_TMP=""
-    fi
-else
-    : > "$SYSCTL_TMP"
-fi
-
-if [[ -n "$SYSCTL_TMP" ]]; then
-    printf '%s = %s\n' "$SYSCTL_KEY" "$SYSCTL_VALUE" \
-        >> "$SYSCTL_TMP"
-
-    if sudo install -D -o root -g root -m 0644 \
-        "$SYSCTL_TMP" "$SYSCTL_CONF"; then
-
-        rm -f "$SYSCTL_TMP"
-        SYSCTL_TMP=""
-
-        if sudo sysctl --system; then
-            CURRENT_VALUE="$(sysctl -n "$SYSCTL_KEY" 2>/dev/null || true)"
-
-            if [[ "$CURRENT_VALUE" == "$SYSCTL_VALUE" ]]; then
-                echo "  - $SYSCTL_KEY is set to $SYSCTL_VALUE (persistent and active)."
-            else
-                warn "$SYSCTL_CONF was updated, but the effective value is '$CURRENT_VALUE' instead of '$SYSCTL_VALUE'. Another sysctl configuration may be overriding it."
-            fi
-        else
-            warn "sysctl --system failed; attempting to apply $SYSCTL_KEY directly."
-
-            if sudo sysctl -w "$SYSCTL_KEY=$SYSCTL_VALUE"; then
-                echo "  - $SYSCTL_KEY applied to the current session."
-                echo "  - The persistent configuration is saved in $SYSCTL_CONF."
-            else
-                warn "Could not apply $SYSCTL_KEY. Check the system logs."
-            fi
+    if [[ -f "$SYSCTL_CONF" ]]; then
+        if ! awk \
+            '!/^[[:space:]]*vm[.]max_map_count[[:space:]]*=/' \
+            "$SYSCTL_CONF" > "$SYSCTL_TMP"; then
+            rm -f "$SYSCTL_TMP"
+            warn "Could not read $SYSCTL_CONF; skipping vm.max_map_count setup."
+            SYSCTL_TMP=""
         fi
     else
-        rm -f "$SYSCTL_TMP"
-        SYSCTL_TMP=""
-        warn "Could not write $SYSCTL_CONF."
+        : > "$SYSCTL_TMP"
     fi
-fi
 
-[[ -z "$SYSCTL_TMP" ]] || rm -f "$SYSCTL_TMP"
+    if [[ -n "$SYSCTL_TMP" ]]; then
+        printf '%s = %s\n' "$SYSCTL_KEY" "$SYSCTL_VALUE" \
+            >> "$SYSCTL_TMP"
+
+        if sudo install -D -o root -g root -m 0644 \
+            "$SYSCTL_TMP" "$SYSCTL_CONF"; then
+
+            rm -f "$SYSCTL_TMP"
+            SYSCTL_TMP=""
+
+            if sudo sysctl --system; then
+                CURRENT_VALUE="$(sysctl -n "$SYSCTL_KEY" 2>/dev/null || true)"
+
+                if [[ "$CURRENT_VALUE" == "$SYSCTL_VALUE" ]]; then
+                    echo "  - $SYSCTL_KEY is set to $SYSCTL_VALUE (persistent and active)."
+                else
+                    warn "$SYSCTL_CONF was updated, but the effective value is '$CURRENT_VALUE' instead of '$SYSCTL_VALUE'. Another sysctl configuration may be overriding it."
+                fi
+            else
+                warn "sysctl --system failed; attempting to apply $SYSCTL_KEY directly."
+
+                if sudo sysctl -w "$SYSCTL_KEY=$SYSCTL_VALUE"; then
+                    echo "  - $SYSCTL_KEY applied to the current session."
+                    echo "  - The persistent configuration is saved in $SYSCTL_CONF."
+                else
+                    warn "Could not apply $SYSCTL_KEY. Check the system logs."
+                fi
+            fi
+        else
+            rm -f "$SYSCTL_TMP"
+            SYSCTL_TMP=""
+            warn "Could not write $SYSCTL_CONF."
+        fi
+    fi
+
+    [[ -z "$SYSCTL_TMP" ]] || rm -f "$SYSCTL_TMP"
+    state_record_step "vm-max-map" "vm-max-map-v1"
+else
+    echo "✓ [vm-max-map] up to date"
+fi
 
 # --------------------------------------------
 # Configure Waybar output (auto-detect to prevent hidden bar)
@@ -2536,31 +2747,13 @@ fi
 # --------------------------------------------
 # Configure BBR congestion control + CAKE qdisc
 # --------------------------------------------
-# Configures a system-wide TCP congestion control algorithm (BBR) and
-# queueing discipline (CAKE) for improved throughput and latency.
-# Deliberately conservative: no live interface is touched, so active
-# connections of other users are not interrupted. The qdisc is
-# re-applied to NetworkManager-managed interfaces as they come up.
-#
-# Pass --skip-bbr-cake to skip this step entirely (useful on shared
-# machines where changing the global TCP congestion control is not
-# desired).
 configure_bbr_cake() {
-    if [[ "${SKIP_BBR_CAKE:-0}" == "1" ]]; then
-        echo
-        echo "Skipping BBR + CAKE configuration (--skip-bbr-cake)."
-        return 0
-    fi
-
     echo
     echo "Configuring BBR congestion control + CAKE qdisc..."
 
     local kernel_release
     kernel_release="$(uname -r)"
 
-    # Validate targets before creating backups or replacing files.
-    # Refuse symlinks (including broken ones) so backups and writes cannot
-    # silently operate on an unexpected destination.
     validate_backup_target() {
         local target="$1"
 
@@ -2577,8 +2770,6 @@ configure_bbr_cake() {
         return 0
     }
 
-    # BACKUP_PATH is set to the created backup path, or left empty when the
-    # target does not exist. A failed backup returns non-zero.
     local BACKUP_PATH=""
     backup_before_write() {
         local target="$1"
@@ -2612,7 +2803,6 @@ configure_bbr_cake() {
         return 0
     }
 
-    # --- Detect available modules for the running kernel --------------
     local have_sch_cake=0
     local have_tcp_bbr=0
 
@@ -2624,7 +2814,6 @@ configure_bbr_cake() {
             have_tcp_bbr=1
         fi
     else
-        # Fall back to scanning the module tree when modinfo is missing.
         if [[ -n "$(find "/lib/modules/$kernel_release" -name 'sch_cake.ko*' -print -quit 2>/dev/null)" ]]; then
             have_sch_cake=1
         fi
@@ -2644,9 +2833,6 @@ configure_bbr_cake() {
         warn "CAKE will not be used; falling back to the fq qdisc."
     fi
 
-    # --- Load modules --------------------------------------------------
-    # Load each module separately. If CAKE cannot be loaded, keep BBR and
-    # use fq rather than abandoning the whole configuration.
     if ! sudo modprobe tcp_bbr; then
         warn "Could not load tcp_bbr."
         warn "Skipping BBR + CAKE setup."
@@ -2661,7 +2847,6 @@ configure_bbr_cake() {
         fi
     fi
 
-    # Build the final list of modules that actually loaded successfully.
     local -a modules_to_load=(tcp_bbr)
     if [[ "$have_sch_cake" -eq 1 ]]; then
         modules_to_load+=(sch_cake)
@@ -2688,7 +2873,6 @@ configure_bbr_cake() {
     fi
     echo "  - Selected default qdisc: $qdisc_name"
 
-    # --- Prepare all persistent targets --------------------------------
     local modules_load_file="/etc/modules-load.d/99-bbr-cake.conf"
     local sysctl_file="/etc/sysctl.d/99-bbr-cake.conf"
     local dispatcher="/etc/NetworkManager/dispatcher.d/99-cake"
@@ -2703,8 +2887,6 @@ configure_bbr_cake() {
         backup_targets+=("$dispatcher")
     fi
 
-    # Validate every target first. No config file is changed if any target
-    # is a symlink or a non-regular file.
     local target
     for target in "${backup_targets[@]}"; do
         if ! validate_backup_target "$target"; then
@@ -2713,8 +2895,6 @@ configure_bbr_cake() {
         fi
     done
 
-    # Create every required backup before overwriting any target. If one
-    # backup fails, abort while all original configuration files are intact.
     for target in "${backup_targets[@]}"; do
         if ! backup_before_write "$target"; then
             warn "A required backup failed. No BBR + CAKE configuration files were overwritten."
@@ -2722,7 +2902,6 @@ configure_bbr_cake() {
         fi
     done
 
-    # --- Persist module autoload --------------------------------------
     if ! printf '%s\n' "${modules_to_load[@]}" |
         sudo tee "$modules_load_file" >/dev/null; then
         warn "Could not write $modules_load_file."
@@ -2731,9 +2910,6 @@ configure_bbr_cake() {
     fi
     echo "  - Modules written to $modules_load_file"
 
-    # --- Persist sysctl settings --------------------------------------
-    # A dedicated file keeps these settings isolated from any other
-    # sysctl configuration on the system.
     if ! printf '%s\n' \
         "net.core.default_qdisc = $qdisc_name" \
         "net.ipv4.tcp_congestion_control = $bbr_name" \
@@ -2743,7 +2919,6 @@ configure_bbr_cake() {
     fi
     echo "  - sysctl configuration written to $sysctl_file"
 
-    # --- Apply to the running system ----------------------------------
     if sudo sysctl --system >/dev/null 2>&1; then
         echo "  - sysctl configuration applied."
     else
@@ -2756,7 +2931,6 @@ configure_bbr_cake() {
         fi
     fi
 
-    # --- Verify the effective values ----------------------------------
     local effective_cc effective_qdisc
     effective_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || true)"
     effective_qdisc="$(sysctl -n net.core.default_qdisc 2>/dev/null || true)"
@@ -2773,18 +2947,6 @@ configure_bbr_cake() {
         warn "default_qdisc is '$effective_qdisc', expected '$qdisc_name'."
     fi
 
-    # Note: CAKE is applied with "bandwidth unlimited" (the default when
-    # no bandwidth parameter is given). This provides fair queueing and
-    # flow isolation, but does NOT perform the bandwidth shaping that
-    # SQM typically uses to combat bufferbloat. Set an explicit bandwidth
-    # on the qdisc if you need shaping.
-
-    # --- Re-apply CAKE when NetworkManager brings up interfaces -------
-    # Applying `tc qdisc replace` to the currently active interface would
-    # briefly reset its queueing and could interrupt other users' active
-    # connections. Instead, install a dispatcher script that applies
-    # CAKE to each interface as it comes up. The dispatcher lets `tc`
-    # determine whether CAKE is available and silently skips on failure.
     if [[ "$configure_dispatcher" -eq 1 ]]; then
         if printf '%s\n' \
             '#!/bin/sh' \
@@ -2803,8 +2965,6 @@ configure_bbr_cake() {
                 echo "    (CAKE is re-applied to interfaces as they come up;"
                 echo "     existing connections are not interrupted by this script)"
 
-                # Enable and start the dispatcher service so NetworkManager
-                # can execute scripts from /etc/NetworkManager/dispatcher.d.
                 if command -v systemctl >/dev/null 2>&1 &&
                     systemctl cat NetworkManager-dispatcher.service >/dev/null 2>&1; then
                     if sudo systemctl enable --now NetworkManager-dispatcher.service; then
@@ -2835,39 +2995,49 @@ configure_bbr_cake() {
     echo "BBR + CAKE configuration complete."
 }
 
-# --------------------------------------------
-# Configure BBR congestion control + CAKE qdisc
-# --------------------------------------------
-configure_bbr_cake
+if [[ "${SKIP_BBR_CAKE:-0}" == "1" ]]; then
+    echo
+    echo "Skipping BBR + CAKE configuration (--skip-bbr-cake)."
+elif step_needs_run "bbr-cake" "bbr-cake-v1" verify_bbr_cake; then
+    configure_bbr_cake
+    state_record_step "bbr-cake" "bbr-cake-v1"
+else
+    echo "✓ [bbr-cake] up to date"
+fi
 
 # --------------------------------------------
 # Set Fish as Default Shell
 # --------------------------------------------
-echo
-echo "Setting fish as the default shell..."
-if command -v fish &>/dev/null; then
-    FISH_PATH="$(command -v fish)"
+if step_needs_run "fish" "fish-v1" verify_fish; then
+    echo
+    echo "Setting fish as the default shell..."
+    if command -v fish &>/dev/null; then
+        FISH_PATH="$(command -v fish)"
 
-    if ! grep -qxF "$FISH_PATH" /etc/shells; then
-        echo "$FISH_PATH" | sudo tee -a /etc/shells >/dev/null
-    fi
+        if ! grep -qxF "$FISH_PATH" /etc/shells; then
+            echo "$FISH_PATH" | sudo tee -a /etc/shells >/dev/null
+        fi
 
-    CURRENT_SHELL="$(getent passwd "$USER" | cut -d: -f7)"
+        CURRENT_SHELL="$(getent passwd "$USER" | cut -d: -f7)"
 
-    if [[ "$CURRENT_SHELL" == "$FISH_PATH" ]]; then
-        echo "  - Fish is already the default shell."
-    elif sudo chsh -s "$FISH_PATH" "$USER"; then
-        NEW_SHELL="$(getent passwd "$USER" | cut -d: -f7)"
-        if [[ "$NEW_SHELL" == "$FISH_PATH" ]]; then
-            echo "  - Default shell changed to fish."
+        if [[ "$CURRENT_SHELL" == "$FISH_PATH" ]]; then
+            echo "  - Fish is already the default shell."
+        elif sudo chsh -s "$FISH_PATH" "$USER"; then
+            NEW_SHELL="$(getent passwd "$USER" | cut -d: -f7)"
+            if [[ "$NEW_SHELL" == "$FISH_PATH" ]]; then
+                echo "  - Default shell changed to fish."
+            else
+                echo "  Warning: chsh completed, but the default shell could not be verified."
+            fi
         else
-            echo "  Warning: chsh completed, but the default shell could not be verified."
+            echo "  Warning: failed to change the default shell to fish."
         fi
     else
-        echo "  Warning: failed to change the default shell to fish."
+        echo "  - Fish is not installed, skipping."
     fi
+    state_record_step "fish" "fish-v1"
 else
-    echo "  - Fish is not installed, skipping."
+    echo "✓ [fish] up to date"
 fi
 
 echo
@@ -2875,7 +3045,9 @@ echo "Installer reached the end. Review any warnings above for components that w
 echo "Reloading Hyprland configurations..."
 hyprctl reload 2>/dev/null || true
 
-if [[ -t 0 ]]; then
+state_show
+
+if [[ -t 0 && "$STEPS_APPLIED" -gt 0 ]]; then
     read -rp "Would you like to reboot now? [Y/n]: " reboot_choice
     reboot_choice="${reboot_choice:-Y}"
     if [[ "$reboot_choice" =~ ^[Yy]$ ]]; then
