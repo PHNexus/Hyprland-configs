@@ -231,18 +231,27 @@ bluetooth_module_adapter_detected() {
 configure_bluetooth_module() {
     local has_service=0
     local has_adapter=0
+    local has_package=0
 
     bluetooth_module_service_exists && has_service=1 || true
     bluetooth_module_adapter_detected && has_adapter=1 || true
 
-    if [[ "$has_service" -eq 0 && "$has_adapter" -eq 0 ]]; then
+    # bluez is installed later from packages.txt. If it is listed there,
+    # configure the Bluetooth daemon even when no adapter is connected
+    # yet, so AutoEnable is in place for the first hot-plug.
+    if [[ -f "$REPO_DIR/packages.txt" ]] &&
+        grep -qE '^[[:space:]]*bluez(-utils)?[[:space:]]*$' "$REPO_DIR/packages.txt"; then
+        has_package=1
+    fi
+
+    if [[ "$has_service" -eq 0 && "$has_adapter" -eq 0 && "$has_package" -eq 0 ]]; then
         echo
-        echo "Bluetooth: no service or recognized adapter found; skipping configuration."
+        echo "Bluetooth: no service, adapter or bluez package entry found; skipping configuration."
         return 0
     fi
 
     echo
-    echo "Configuring Bluetooth (service found: $has_service; adapter found: $has_adapter)..."
+    echo "Configuring Bluetooth (service found: $has_service; adapter found: $has_adapter; bluez in packages.txt: $has_package)..."
 
     if ! pacman -Q bluez bluez-utils >/dev/null 2>&1; then
         if ! sudo pacman -S --needed --noconfirm bluez bluez-utils; then
@@ -395,6 +404,108 @@ configure_bluetooth_module() {
         fi
     else
         warn "systemctl was not found; could not enable bluetooth.service."
+    fi
+
+    # --- Hot-plug recovery ---
+    # When a USB Bluetooth adapter is connected after boot:
+    #  1. bluetoothd may have started before the adapter existed and
+    #     will not pick it up automatically. Restarting the service
+    #     makes bluetoothd enumerate the new controller.
+    #  2. Quickshell only connects to BlueZ at startup. If the adapter
+    #     did not exist then, the settings shell never sees it.
+    #     Restarting the settings shell re-establishes the connection.
+    local hotplug_helper="/usr/local/bin/bluetooth-hotplug-handler"
+    local hotplug_rule="/etc/udev/rules.d/51-bluetooth-hotplug.rules"
+    local hotplug_tmp
+
+    hotplug_tmp="$(mktemp)"
+
+    if cat > "$hotplug_tmp" <<'HOTPLUG'
+#!/bin/sh
+# Invoked by udev when a Bluetooth adapter is added.
+# Restarts bluetooth.service so bluetoothd detects the new controller,
+# then restarts the settings shell of the active graphical user so
+# Quickshell reconnects to BlueZ.
+
+/usr/bin/systemctl --no-block restart bluetooth.service
+
+ACTIVE_USER=""
+ACTIVE_UID=""
+
+if command -v loginctl >/dev/null 2>&1; then
+    for sid in $(/usr/bin/loginctl list-sessions --no-legend 2>/dev/null | awk '{print $1}'); do
+        stype=$(/usr/bin/loginctl show-session "$sid" --property=Type --value 2>/dev/null || true)
+        case "$stype" in
+            wayland|x11)
+                ACTIVE_USER=$(/usr/bin/loginctl show-session "$sid" --property=Name --value 2>/dev/null || true)
+                ACTIVE_UID=$(/usr/bin/loginctl show-session "$sid" --property=User --value 2>/dev/null || true)
+                [ -n "$ACTIVE_USER" ] && break
+                ;;
+        esac
+    done
+fi
+
+if [ -n "$ACTIVE_USER" ] && [ -n "$ACTIVE_UID" ]; then
+    SETTINGS_BIN="/home/$ACTIVE_USER/.local/bin/settings"
+    RUNTIME_DIR="/run/user/$ACTIVE_UID"
+    if [ -x "$SETTINGS_BIN" ] && [ -d "$RUNTIME_DIR" ]; then
+        DISPLAY_NAME=""
+        for sock in "$RUNTIME_DIR"/wayland-*; do
+            [ -S "$sock" ] || continue
+            DISPLAY_NAME="$(basename "$sock")"
+            break
+        done
+        if [ -n "$DISPLAY_NAME" ]; then
+            /usr/bin/runuser -u "$ACTIVE_USER" -- \
+                env XDG_RUNTIME_DIR="$RUNTIME_DIR" \
+                    WAYLAND_DISPLAY="$DISPLAY_NAME" \
+                    /usr/bin/setsid "$SETTINGS_BIN" restart \
+                    >/dev/null 2>&1 < /dev/null &
+        fi
+    fi
+fi
+HOTPLUG
+    then
+        if sudo install -D -o root -g root -m 0755 "$hotplug_tmp" "$hotplug_helper"; then
+            echo "  - Installed hot-plug helper at $hotplug_helper"
+        else
+            warn "Could not install $hotplug_helper; skipping hot-plug recovery."
+        fi
+    else
+        warn "Could not prepare $hotplug_helper; skipping hot-plug recovery."
+    fi
+    rm -f "$hotplug_tmp"
+
+    if sudo test -x "$hotplug_helper"; then
+        local -a hotplug_rules=(
+            'ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci*", RUN+="/usr/local/bin/bluetooth-hotplug-handler"'
+            'ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", DRIVER=="btusb", RUN+="/usr/local/bin/bluetooth-hotplug-handler"'
+            'ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", ATTR{bInterfaceClass}=="e0", ATTR{bInterfaceSubClass}=="01", RUN+="/usr/local/bin/bluetooth-hotplug-handler"'
+        )
+        local hotplug_line
+
+        if ! sudo test -f "$hotplug_rule"; then
+            if ! sudo install -D -o root -g root -m 0644 /dev/null "$hotplug_rule"; then
+                warn "Could not create $hotplug_rule; skipping hot-plug udev rules."
+            fi
+        fi
+
+        if sudo test -f "$hotplug_rule"; then
+            for hotplug_line in "${hotplug_rules[@]}"; do
+                if ! sudo grep -Fqx -- "$hotplug_line" "$hotplug_rule"; then
+                    if printf '%s\n' "$hotplug_line" | sudo tee -a "$hotplug_rule" >/dev/null; then
+                        echo "  - Added a Bluetooth hot-plug rule to $hotplug_rule."
+                    else
+                        warn "Could not add a hot-plug rule to $hotplug_rule."
+                    fi
+                fi
+            done
+
+            if command -v udevadm >/dev/null 2>&1; then
+                sudo udevadm control --reload-rules ||
+                    warn "Could not reload udev rules after hot-plug setup."
+            fi
+        fi
     fi
 }
 
