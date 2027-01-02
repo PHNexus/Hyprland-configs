@@ -20,17 +20,73 @@ Item {
     property var outputSinks: Pipewire.nodes.values.filter(n => n.isSink && !n.isStream && n.audio)
     property var inputSources: Pipewire.nodes.values.filter(n => !n.isSink && !n.isStream && n.audio)
     property var appStreams: Pipewire.nodes.values.filter(n => n.isStream && n.isSink && n.audio)
+
     function displayName(node, fallback) {
         return node?.description || node?.nickname || node?.name || fallback
     }
+
+    function appKey(node) {
+        return node?.properties?.["application.name"]
+            || node?.name
+            || ("node-" + node?.id)
+    }
+
+    function appLabel(node) {
+        const desc = node?.description
+        const app = node?.properties?.["application.name"]
+        if (desc && desc.length > 0 && desc !== app && !/chromium|electron|audio-src|pipewire/i.test(desc))
+            return desc
+        return app || node?.properties?.["media.name"] || node?.name || "Unknown app"
+    }
+
+    function groupAppStreams(streams) {
+        const groups = []
+        for (const n of streams) {
+            const key = appKey(n)
+            const existing = groups.find(g => g.key === key)
+            if (existing) {
+                existing.nodes.push(n)
+            } else {
+                groups.push({
+                    key: key,
+                    label: appLabel(n),
+                    nodes: [n]
+                })
+            }
+        }
+        return groups
+    }
+
+    function setGroupVolume(group, v) {
+        for (const n of group.nodes) {
+            if (n?.audio) {
+                n.audio.muted = false
+                n.audio.volume = v
+            }
+        }
+    }
+
+    function toggleGroupMute(group) {
+        const primary = group.nodes[0]
+        if (!primary?.audio)
+            return
+        const next = !primary.audio.muted
+        for (const n of group.nodes) {
+            if (n?.audio)
+                n.audio.muted = next
+        }
+    }
+
     function setDefaultOutput(output) {
         if (output)
             Pipewire.preferredDefaultAudioSink = output
     }
+
     function setDefaultInput(input) {
         if (input)
             Pipewire.preferredDefaultAudioSource = input
     }
+
     Flickable {
         id: flick
         anchors.left: parent.left
@@ -594,7 +650,7 @@ Item {
                     Text {
                         id: streamCountText
                         anchors.centerIn: parent
-                        text: page.appStreams.length
+                        text: page.groupAppStreams(page.appStreams).length
                         color: Theme.textFaint
                         font.family: Theme.monoFont
                         font.pixelSize: 10
@@ -607,15 +663,16 @@ Item {
                 spacing: 5
 
                 Repeater {
-                    model: page.appStreams
+                    model: page.groupAppStreams(page.appStreams)
 
                     delegate: Rectangle {
                         id: appCard
                         required property var modelData
-                        property var stream: modelData
+                        property var group: modelData
+                        property var primaryNode: group.nodes.length > 0 ? group.nodes[0] : null
                         property bool hovered: false
-                        property bool streamMuted: stream?.audio?.muted ?? false
-                        property real streamVolume: stream?.audio?.volume ?? 0
+                        property bool streamMuted: primaryNode?.audio?.muted ?? false
+                        property real streamVolume: primaryNode?.audio?.volume ?? 0
 
                         width: parent.width
                         height: 44
@@ -654,10 +711,7 @@ Item {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (stream?.audio)
-                                            stream.audio.muted = !stream.audio.muted
-                                    }
+                                    onClicked: page.toggleGroupMute(group)
                                 }
                             }
 
@@ -668,7 +722,7 @@ Item {
 
                                 Text {
                                     width: parent.width
-                                    text: page.displayName(stream, "Unknown app")
+                                    text: group.label
                                     color: streamMuted ? Theme.textDim : Theme.text
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 12
@@ -693,18 +747,8 @@ Item {
                                 label: ""
                                 icon: ""
                                 value: streamMuted ? 0 : streamVolume
-                                onMoved: v => {
-                                    if (stream?.audio) {
-                                        stream.audio.muted = false
-                                        stream.audio.volume = v
-                                    }
-                                }
-                                onCommitted: v => {
-                                    if (stream?.audio) {
-                                        stream.audio.muted = false
-                                        stream.audio.volume = v
-                                    }
-                                }
+                                onMoved: v => page.setGroupVolume(group, v)
+                                onCommitted: v => page.setGroupVolume(group, v)
                             }
                         }
 
@@ -718,7 +762,7 @@ Item {
                     width: parent.width
                     height: 46
                     radius: 8
-                    visible: page.appStreams.length === 0
+                    visible: page.groupAppStreams(page.appStreams).length === 0
                     color: Theme.alpha(Theme.text, 0.015)
                     border.width: 1
                     border.color: Theme.alpha(Theme.text, 0.12)
