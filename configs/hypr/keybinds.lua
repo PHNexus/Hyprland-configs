@@ -8,7 +8,7 @@ function M.setup()
     -- ============================================================
     hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("kitty"))
     hl.bind(mainMod .. " + Return", hl.dsp.exec_cmd("[float; center; size 1150 700] kitty"))
-    hl.bind(mainMod .. " + Space", hl.dsp.exec_cmd("pgrep -x wofi >/dev/null && pkill -x wofi || wofi --show drun"))
+    hl.bind(mainMod .. " + Space", hl.dsp.exec_cmd("pkill -x wofi || wofi --show drun"))
     hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("thunar"))
     hl.bind(mainMod .. " + C", hl.dsp.exec_cmd("code"))
     hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("helium-browser"))
@@ -25,7 +25,6 @@ function M.setup()
     hl.bind(mainMod .. " + SHIFT + L",
         hl.dsp.exec_cmd(
             "sh -c 'pgrep -x wlogout >/dev/null && pkill -x wlogout || wlogout -b 1 -c 20 -r 20 -L 1700 -R 1700 -T 325 -B 325'"))
-
 
     -- ============================================================
     -- TOGGLE WAYBAR
